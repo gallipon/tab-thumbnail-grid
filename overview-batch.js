@@ -47,7 +47,7 @@ function markBusy(tabId) {
 // 同じページだと撮り直しても見た目がほとんど変わらず、終わったことが分からないため
 function recordResult(tabId, result) {
   busyIds.delete(tabId);
-  if (String(result).startsWith("ok")) {
+  if (isOk(result)) {
     loadFailures.delete(tabId);
     doneIds.set(
       tabId,
@@ -57,7 +57,7 @@ function recordResult(tabId, result) {
       }, 2000)
     );
   } else {
-    loadFailures.set(tabId, String(result));
+    loadFailures.set(tabId, resultText(result));
   }
   render();
 }
@@ -90,10 +90,10 @@ async function runLoadQueue() {
     try {
       result = CAN_CAPTURE_BACKGROUND ? await loadOne(id) : await showOne(id, rediscard);
     } catch (e) {
-      result = `エラー: ${e && e.message}`;
+      result = makeResult("error", e && e.message);
     }
     // 撮影中に利用者が別のタブを開いたら、取り合わないように残りをやめる
-    if (String(result).includes("切り替わった")) {
+    if (result.code === "switched" || result.code === "switched-before") {
       loadTotal -= loadQueue.length;
       loadQueue.length = 0;
     }
@@ -111,20 +111,20 @@ async function runLoadQueue() {
 }
 
 // 記録だけ。console.warn にすると Chrome の chrome://extensions の「エラー」に並ぶので使わない
-// （失敗の理由はカードにも出る）
+// （失敗の理由はカードにも出る）。開発者向けなので英語
 async function logResult(id, result) {
   const tab = await api.tabs.get(id).catch(() => null);
-  const where = tab ? (tab.incognito ? "(プライベート)" : tab.url) : `(tab ${id})`;
-  if (String(result).startsWith("ok")) console.debug("[tabgrid] 撮影:", result, where);
-  else console.log("[tabgrid] 撮影できなかった:", result, where);
+  const where = tab ? (tab.incognito ? "(private)" : tab.url) : `(tab ${id})`;
+  const what = result.detail != null ? `${result.code}: ${result.detail}` : result.code;
+  if (isOk(result)) console.debug("[tabgrid] captured:", what, where);
+  else console.log("[tabgrid] not captured:", what, where);
 }
 
-// Firefox: 前面に出さずに読み込んで撮り、休止中だったなら休止に戻す。
-// 結果を文字列で返す（"ok" で始まらなければ撮れなかった理由）
+// Firefox: 前面に出さずに読み込んで撮り、休止中だったなら休止に戻す。撮影の結果を返す
 async function loadOne(tabId) {
   const tab = await api.tabs.get(tabId).catch(() => null);
-  if (!tab) return "タブが閉じられた";
-  if (!isCapturableUrl(tab.url)) return "撮影できない URL";
+  if (!tab) return makeResult("closed");
+  if (!isCapturableUrl(tab.url)) return makeResult("bad-url");
   const wasDiscarded = tab.discarded;
 
   if (wasDiscarded) {
@@ -138,8 +138,8 @@ async function loadOne(tabId) {
     if (t && t.discarded) await api.tabs.update(tabId, { url: tab.url }).catch(() => {});
   }
   const t = await TG_CAP.waitStable(tabId, LOAD_TIMEOUT, STABLE_MS);
-  if (!t) return "タブが閉じられた";
-  if (t.discarded) return "読み込まれなかった";
+  if (!t) return makeResult("closed");
+  if (t.discarded) return makeResult("not-loaded");
 
   // 待ちきれなかったページ（重い・読み込みが続く）も、その時点の状態で撮る
   const { result, msg } = await TG_CAP.captureAndSave(t, { allowBackground: true });
@@ -169,7 +169,7 @@ function showAndCapture(tabId) {
     try {
       result = await showOne(tabId, rediscard);
     } catch (e) {
-      result = `エラー: ${e && e.message}`;
+      result = makeResult("error", e && e.message);
     } finally {
       await finishShowing(rediscard);
       showing = false;
@@ -179,12 +179,11 @@ function showAndCapture(tabId) {
   });
 }
 
-// 1枚を前面に出して撮る。休止中だったタブは rediscard に入れる（戻すのは finishShowing）。
-// 結果を文字列で返す（"ok" で始まらなければ撮れなかった理由）
+// 1枚を前面に出して撮る。休止中だったタブは rediscard に入れる（戻すのは finishShowing）。撮影の結果を返す
 async function showOne(tabId, rediscard) {
   const tab = await api.tabs.get(tabId).catch(() => null);
-  if (!tab) return "タブが閉じられた";
-  if (!isCapturableUrl(tab.url)) return "撮影できない URL";
+  if (!tab) return makeResult("closed");
+  if (!isCapturableUrl(tab.url)) return makeResult("bad-url");
   const wasDiscarded = tab.discarded;
   if (wasDiscarded) rediscard.push(tabId);
   await api.tabs.update(tabId, { active: true });
@@ -194,8 +193,8 @@ async function showOne(tabId, rediscard) {
     !wasDiscarded && tab.status === "complete"
       ? await sleep(400).then(() => api.tabs.get(tabId).catch(() => null))
       : await TG_CAP.waitStable(tabId, LOAD_TIMEOUT, STABLE_MS);
-  if (!t) return "タブが閉じられた";
-  if (!t.active) return "撮影前に切り替わった";
+  if (!t) return makeResult("closed");
+  if (!t.active) return makeResult("switched-before");
   await sleep(300); // 描画が落ち着くのを待つ
 
   const { result, msg } = await TG_CAP.captureAndSave(t, { requireActive: true });
@@ -225,8 +224,9 @@ $loadAll.addEventListener("click", () => {
   }
   const slow = targets.filter((t) => t.discarded).length;
   const sec = Math.ceil((targets.length - slow) * 1.2 + slow * 4); // 読み込み済み 約1秒、休止中 数秒
-  document.getElementById("confirm-count").textContent = String(targets.length);
-  document.getElementById("confirm-time").textContent = sec < 60 ? `約${sec}秒` : `約${Math.round(sec / 60)}分`;
+  const time = sec < 60 ? t("timeSeconds", sec) : t("timeMinutes", Math.round(sec / 60));
+  document.getElementById("confirm-body").textContent = t("confirmBody", targets.length);
+  document.getElementById("confirm-time").textContent = t("confirmTime", time);
   $confirmSkip.checked = false;
   $confirm.showModal();
 });
@@ -249,7 +249,7 @@ function renderProgress() {
   if (!progress) return;
   $progbar.max = Math.max(1, progress.total);
   $progbar.value = progress.done;
-  $progtext.textContent = `撮影中 ${progress.done} / ${progress.total}`;
+  $progtext.textContent = t("progress", progress.done, progress.total);
 }
 
 function setProgress(p) {
@@ -263,5 +263,5 @@ $cancel.addEventListener("click", () => {
   $cancel.disabled = true;
   loadTotal -= loadQueue.length;
   loadQueue.length = 0;
-  $progtext.textContent = "中止しています…（読み込み中の1件が終わるまで）";
+  $progtext.textContent = t("progressStopping");
 });

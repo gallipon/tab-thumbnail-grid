@@ -37,16 +37,10 @@ function placeholder(tab) {
   ph.append(letter, el("div", "ph-host", hostOf(tab.url)));
 
   if (CAN_CAPTURE_BACKGROUND && tab.discarded && isCapturableUrl(tab.url)) {
-    ph.append(button("load", "読み込んで撮る", "タブを切り替えずに読み込み、撮影してから休止に戻します"));
+    ph.append(button("load", t("loadCapture"), t("loadCaptureTitle")));
   } else if (!CAN_CAPTURE_BACKGROUND && isCapturableUrl(tab.url)) {
     // Chrome は見ていないタブを撮れないので、押されたときだけ一度表示して撮る
-    ph.append(
-      button(
-        "load show",
-        "表示して撮影",
-        "このタブを一度表示して撮影し、一覧に戻ります（休止中なら撮影後に休止へ戻します）"
-      )
-    );
+    ph.append(button("load show", t("showCapture"), t("showCaptureTitle")));
   }
   return ph;
 }
@@ -55,10 +49,10 @@ function placeholder(tab) {
 function badgeText(tab, hasThumb) {
   let badge = null;
   const failure = loadFailures.get(tab.id);
-  if (failure && !hasThumb) badge = `撮影失敗: ${failure}`;
-  else if (tab.discarded) badge = "休止中";
-  else if (!isCapturableUrl(tab.url)) badge = "プレビュー不可";
-  else if (!hasThumb && !(CAN_CAPTURE_BACKGROUND && permAll)) badge = "未撮影";
+  if (failure && !hasThumb) badge = t("badgeFailed", failure);
+  else if (tab.discarded) badge = t("badgeUnloaded");
+  else if (!isCapturableUrl(tab.url)) badge = t("badgeNoPreview");
+  else if (!hasThumb && !(CAN_CAPTURE_BACKGROUND && permAll)) badge = t("badgeNotCaptured");
   if (tab.pinned) badge = badge ? `📌 ${badge}` : "📌";
   return badge;
 }
@@ -85,14 +79,14 @@ function buildCard(tab, isActive, dupCount, groupStart) {
   }
 
   // 撮影中・撮影し終えた直後の表示（撮り直しても見た目が変わらないページでも、終わったことが分かるように）
-  if (busyIds.has(tab.id)) thumb.append(el("div", "overlay", "撮影中…"));
-  else if (doneIds.has(tab.id)) thumb.append(el("div", "overlay done", "✓ 撮影しました"));
+  if (busyIds.has(tab.id)) thumb.append(el("div", "overlay", t("capturing")));
+  else if (doneIds.has(tab.id)) thumb.append(el("div", "overlay done", t("captured")));
 
   const badge = badgeText(tab, !!src);
   if (badge) thumb.append(el("span", "badge", badge));
   if (dupCount > 1) {
     thumb.append(
-      button("dup", `重複 ×${dupCount}`, dupOnly ? "重複の表示を解除" : "重複しているタブだけを表示")
+      button("dup", t("duplicateBadge", dupCount), t(dupOnly ? "duplicateBadgeHide" : "duplicateBadgeShow"))
     );
   }
   // 画像があるカードには撮り直すボタン（休止中で古い画像が残っているときなど）
@@ -100,33 +94,31 @@ function buildCard(tab, isActive, dupCount, groupStart) {
     const again = button(
       "recapture",
       "↻",
-      CAN_CAPTURE_BACKGROUND
-        ? "撮り直す（タブを切り替えずに撮影。休止中なら読み込んで撮り、休止に戻します）"
-        : "撮り直す（このタブを一度表示して撮影し、一覧に戻ります）"
+      t(CAN_CAPTURE_BACKGROUND ? "recaptureTitleBackground" : "recaptureTitleShow")
     );
-    again.setAttribute("aria-label", "撮り直す");
+    again.setAttribute("aria-label", t("recapture"));
     thumb.append(again);
   }
-  const close = button("close", "×", "タブを閉じる");
-  close.setAttribute("aria-label", "タブを閉じる");
+  const close = button("close", "×", t("closeTab"));
+  close.setAttribute("aria-label", t("closeTab"));
   thumb.append(close);
 
   const meta = el("div", "meta");
   const fav = faviconEl(tab, "fav");
   if (fav) meta.append(fav);
-  meta.append(el("span", "title", tab.title || tab.url || "(無題)"));
+  meta.append(el("span", "title", tab.title || tab.url || t("untitled")));
 
   card.append(thumb, meta, el("div", "url", tab.url || ""));
   return card;
 }
 
 // カードの中身を決める値の並び。これが前回と同じなら、カードを作り直さない
-function cardSignature(t, isActive, dupCount, groupStart) {
+function cardSignature(tab, isActive, dupCount, groupStart) {
   return JSON.stringify([
-    t.title, t.url, t.discarded, t.pinned,
-    thumbUrls.get(TG_DB.keyFor(t.url)) || "", iconFor(t) || "",
-    isActive, dupCount, groupStart, loadFailures.get(t.id) || "", permAll, dupOnly, canDrag(),
-    busyIds.has(t.id), doneIds.has(t.id),
+    tab.title, tab.url, tab.discarded, tab.pinned,
+    thumbUrls.get(TG_DB.keyFor(tab.url)) || "", iconFor(tab) || "",
+    isActive, dupCount, groupStart, loadFailures.get(tab.id) || "", permAll, dupOnly, canDrag(),
+    busyIds.has(tab.id), doneIds.has(tab.id),
   ]);
 }
 
@@ -197,19 +189,20 @@ function renderToolbar({ terms, groups, shown }) {
   const extra = groups.reduce((n, g) => n + g.length - 1, 0);
   $dups.hidden = extra === 0 && !dupOnly;
   $dups.setAttribute("aria-pressed", String(dupOnly));
-  $dups.textContent = dupOnly ? "重複のみ表示中（解除）" : `重複（${extra}）`;
+  $dups.textContent = dupOnly ? t("duplicatesOn") : t("duplicates", extra);
   const closable = tabsToClose(groups).length;
   $closeDups.hidden = !dupOnly || closable === 0;
-  if (!$closeDups.classList.contains("armed")) $closeDups.textContent = `重複を閉じる（${closable}）`;
+  if (!$closeDups.classList.contains("armed")) $closeDups.textContent = t("closeDuplicates", closable);
 
-  $count.textContent = terms.length || dupOnly ? `${shown.length} / ${tabs.length}` : `${tabs.length} タブ`;
-  $empty.textContent = dupOnly ? "重複したタブはありません" : "一致するタブはありません";
+  $count.textContent =
+    terms.length || dupOnly ? t("countFiltered", shown.length, tabs.length) : t("countAll", tabs.length);
+  $empty.textContent = t(dupOnly ? "emptyDuplicates" : "emptySearch");
   $empty.hidden = shown.length > 0;
 
   renderProgress();
   const pending = batchTargets().length;
   $loadAll.hidden = pending === 0 || !!progress;
-  $loadAll.textContent = CAN_CAPTURE_BACKGROUND ? `休止タブを撮影（${pending}）` : `未撮影のタブを撮影（${pending}）`;
+  $loadAll.textContent = t(CAN_CAPTURE_BACKGROUND ? "loadAllUnloaded" : "loadAllMissing", pending);
   layoutBar();
 }
 

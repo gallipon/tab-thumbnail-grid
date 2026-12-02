@@ -1,19 +1,21 @@
 <!doctype html>
-<html lang="ja">
+<html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>タブ一覧</title>
+  <title>Tab overview</title>
   <link rel="stylesheet" href="overview.css">
 </head>
 <body>
+  <!-- 文言は _locales/<言語>/messages.json から入れる（overview-core.js の applyI18n）。
+       data-i18n は中身、data-i18n-title などは属性 -->
   <header class="bar">
     <span class="search-wrap">
-      <input id="search" type="search" placeholder="タイトル・URL で検索（/）" autocomplete="off" spellcheck="false">
-      <button id="search-clear" type="button" class="search-clear" hidden title="検索をクリア（Esc）" aria-label="検索をクリア">×</button>
+      <input id="search" type="search" data-i18n-placeholder="searchPlaceholder" autocomplete="off" spellcheck="false">
+      <button id="search-clear" type="button" class="search-clear" hidden data-i18n-title="searchClearTitle" data-i18n-aria-label="searchClear">×</button>
     </span>
     <span id="count" class="count"></span>
-    <button id="dups" type="button" class="toggle" hidden aria-pressed="false" title="同じ URL のタブだけを並べます（# 以下は無視）"></button>
+    <button id="dups" type="button" class="toggle" hidden aria-pressed="false" data-i18n-title="duplicatesTitle"></button>
     <button id="closedups" type="button" class="danger" hidden></button>
     <!-- 幅に余裕があるとき、設定欄の項目をここに並べる（overview-render.js の layoutBar） -->
     <span id="inline-settings" class="inline-settings"></span>
@@ -21,63 +23,62 @@
     <span id="progress" class="progress" hidden>
       <progress id="progbar" value="0" max="1"></progress>
       <span id="progtext"></span>
-      <button id="cancel" type="button" class="cancel">中止</button>
+      <button id="cancel" type="button" class="cancel" data-i18n="progressStop"></button>
     </span>
-    <button id="loadall" class="grant" hidden title="休止中のタブを切り替えずに1つずつ読み込み、撮影してから休止に戻します"></button>
-    <button id="grant" class="grant" hidden title="今見ていないタブも、切り替えずにサムネイルを撮れるようにします。全サイトへのアクセス許可が要ります">すべてのタブを撮影する…</button>
-    <button id="settings-btn" type="button" class="icon-btn" popovertarget="settings" title="表示の設定" aria-label="表示の設定">⚙</button>
+    <button id="loadall" class="grant" hidden></button>
+    <button id="grant" class="grant" hidden></button>
+    <button id="settings-btn" type="button" class="icon-btn" popovertarget="settings" data-i18n-title="settingsTitle" data-i18n-aria-label="settingsTitle">⚙</button>
     <!-- 表示の設定。⚙ で開き、外側のクリックか Esc で閉じる（popover） -->
     <div id="settings" class="settings" popover>
-      <label class="ctl" id="set-size">大きさ
+      <label class="ctl" id="set-size"><span data-i18n="settingSize"></span>
         <input id="size" type="range" min="140" max="520" step="20">
       </label>
-      <label class="ctl" id="set-cols">列数
+      <label class="ctl" id="set-cols"><span data-i18n="settingCols"></span>
         <select id="cols">
-          <option value="0">自動</option>
+          <option value="0" data-i18n="settingColsAuto"></option>
           <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
           <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
         </select>
       </label>
-      <label class="ctl" id="set-order">並び
+      <label class="ctl" id="set-order"><span data-i18n="settingOrder"></span>
         <select id="order">
-          <option value="asc">タブの順</option>
-          <option value="desc">逆順（新しいタブが上）</option>
-          <option value="recent">最近見た順</option>
+          <option value="asc" data-i18n="orderAsc"></option>
+          <option value="desc" data-i18n="orderDesc"></option>
+          <option value="recent" data-i18n="orderRecent"></option>
         </select>
       </label>
-      <label class="ctl" id="set-start">開いたとき
+      <label class="ctl" id="set-start"><span data-i18n="settingStart"></span>
         <select id="start">
-          <option value="active">今のタブ</option>
-          <option value="top">先頭</option>
-          <option value="bottom">末尾</option>
+          <option value="active" data-i18n="startActive"></option>
+          <option value="top" data-i18n="startTop"></option>
+          <option value="bottom" data-i18n="startBottom"></option>
         </select>
       </label>
-      <label class="ctl" id="set-pos" title="次に一覧を開くときの、一覧タブの位置">一覧の位置
+      <label class="ctl" id="set-pos" data-i18n-title="settingOverviewPosTitle"><span data-i18n="settingOverviewPos"></span>
         <select id="overview-pos">
-          <option value="next">今のタブの隣</option>
-          <option value="end">末尾</option>
+          <option value="next" data-i18n="overviewPosNext"></option>
+          <option value="end" data-i18n="overviewPosEnd"></option>
         </select>
       </label>
       <label class="ctl check" id="confirm-setting" hidden>
-        <input id="show-confirm" type="checkbox"> 一括撮影の前に確認を出す
+        <input id="show-confirm" type="checkbox"> <span data-i18n="settingShowConfirm"></span>
       </label>
     </div>
   </header>
-  <main id="grid" class="grid" role="listbox" aria-label="タブ"></main>
-  <p id="empty" class="empty" hidden>一致するタブはありません</p>
+  <main id="grid" class="grid" role="listbox" data-i18n-aria-label="tabsLabel"></main>
+  <p id="empty" class="empty" hidden></p>
   <dialog id="confirm" class="confirm" aria-labelledby="confirm-title">
-    <h2 id="confirm-title">未撮影のタブを撮影します</h2>
-    <p>画像の無いタブを <strong id="confirm-count"></strong> 枚、<strong>1枚ずつ前面に出して</strong>撮影します。
-      撮影中は画面のタブが次々に切り替わりますが、拡張機能の動作です。</p>
+    <h2 id="confirm-title" data-i18n="confirmHeading"></h2>
+    <p id="confirm-body"></p>
     <ul>
-      <li>目安の時間: <span id="confirm-time"></span></li>
-      <li>終わると、この一覧に戻ります。休止中だったタブは休止に戻します</li>
-      <li>途中でやめるときは、別のタブをクリックしてください。そこで止まります</li>
+      <li id="confirm-time"></li>
+      <li data-i18n="confirmReturn"></li>
+      <li data-i18n="confirmStop"></li>
     </ul>
-    <label class="confirm-skip"><input id="confirm-skip" type="checkbox"> 次から表示しない</label>
+    <label class="confirm-skip"><input id="confirm-skip" type="checkbox"> <span data-i18n="confirmSkip"></span></label>
     <div class="confirm-buttons">
-      <button id="confirm-cancel" type="button" class="cancel">やめる</button>
-      <button id="confirm-ok" type="button" class="grant">撮影を始める</button>
+      <button id="confirm-cancel" type="button" class="cancel" data-i18n="confirmCancel"></button>
+      <button id="confirm-ok" type="button" class="grant" data-i18n="confirmOk"></button>
     </div>
   </dialog>
   <script src="compat.js"></script>

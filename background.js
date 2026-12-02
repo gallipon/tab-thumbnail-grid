@@ -58,19 +58,19 @@ function enqueue(tabId) {
   queued.add(tabId);
   chain = chain
     .then(() => captureNow(tabId))
-    .catch((e) => `撮影エラー: ${e && e.message}`)
+    .catch((e) => makeResult("error", e && e.message))
     .finally(() => queued.delete(tabId));
   return chain;
 }
 
-// 結果を文字列で返す（"ok" で始まらなければ撮れなかった理由）
+// 撮影の結果を返す（compat.js の makeResult）
 async function captureNow(tabId) {
   const tab = await api.tabs.get(tabId).catch(() => null);
-  if (!tab) return "タブが閉じられた";
+  if (!tab) return makeResult("closed");
   if (!isCapturable(tab)) {
-    if (tab.discarded) return "休止中のまま";
-    if (tab.status !== "complete") return "読み込み中";
-    return "撮影できない URL";
+    if (tab.discarded) return makeResult("discarded");
+    if (tab.status !== "complete") return makeResult("loading");
+    return makeResult("bad-url");
   }
   const { result } = await TG_CAP.captureAndSave(tab, {
     allowBackground: await hasAllUrls(),

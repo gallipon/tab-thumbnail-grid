@@ -4,7 +4,7 @@ A browser extension for Firefox and Chrome that shows the tabs of the current wi
 
 Thumbnails are stored only on your device. The extension never sends anything anywhere.
 
-> The user interface is in Japanese.
+> The user interface is in English and Japanese, following the browser's language.
 
 ## Features
 
@@ -69,9 +69,12 @@ Tools (Node.js 20.11 or later):
 node tools/build-chrome.mjs   # dist/chrome/  — unpacked extension for Chrome
 node tools/build-firefox.mjs  # dist/firefox.zip — package for addons.mozilla.org
 node tools/make-icons.mjs     # icons/icon-*.png
+node tools/check-i18n.mjs     # check _locales/*/messages.json against the code
 ```
 
 When you add a file to the extension, add it to `tools/lib.mjs` as well.
+
+User-facing text lives in `_locales/en/messages.json` and `_locales/ja/messages.json`. Use `t("key")` in scripts and `data-i18n="key"` (or `data-i18n-title`, `data-i18n-placeholder`, `data-i18n-aria-label`) in `overview.html`.
 
 ## License
 
@@ -82,7 +85,7 @@ When you add a file to the extension, add it to `tools/lib.mjs` as well.
 ## 日本語
 
 今のウィンドウのタブを、iPad のタブ一覧のようにページのサムネイルの並びで表示する、Firefox と Chrome 用の拡張機能です。
-サムネイルはこの端末の中にだけ保存し、外部へは何も送りません。
+サムネイルはこの端末の中にだけ保存し、外部へは何も送りません。画面はブラウザの表示言語に合わせて、日本語か英語で表示します。
 
 - Alt+Shift+G かツールバーのボタンで開き、もう一度押すか Esc で戻ります
 - 検索、キーボード操作、ドラッグでの並べ替え、重複したタブの表示とまとめて閉じる操作ができます
