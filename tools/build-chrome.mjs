@@ -1,27 +1,11 @@
 // Chrome 用のフォルダ dist/chrome/ を作る。コードは Firefox と共通で、manifest だけ書き換える。
-// Firefox はこのフォルダの manifest.json をそのまま読み込む（ビルド不要）。
+// Firefox はリポジトリ直下の manifest.json をそのまま読み込む（ビルド不要）。
 // 使い方: node tools/build-chrome.mjs → chrome://extensions で「パッケージ化されていない拡張機能を読み込む」→ dist/chrome
 import fs from "node:fs";
 import path from "node:path";
+import { root, SHARED_FILES } from "./lib.mjs";
 
-const root = path.resolve(import.meta.dirname, "..");
 const out = path.join(root, "dist", "chrome");
-
-// Chrome で使うファイル（icon-reader.js は Firefox 専用なので入れない）
-const FILES = [
-  "compat.js",
-  "db.js",
-  "capture.js",
-  "background.js",
-  "overview.html",
-  "overview.css",
-  "overview.js",
-  "icons/icon-16.png",
-  "icons/icon-32.png",
-  "icons/icon-48.png",
-  "icons/icon-128.png",
-];
-
 const m = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
 
 // 1. Firefox 専用の設定を外す
@@ -36,10 +20,10 @@ delete m.host_permissions;
 m.permissions = [...new Set([...m.permissions.filter((p) => p !== "scripting"), "favicon"])];
 
 fs.rmSync(out, { recursive: true, force: true });
-for (const f of FILES) {
+for (const f of SHARED_FILES) {
   const dest = path.join(out, f);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(root, f), dest);
 }
 fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify(m, null, 2) + "\n");
-console.log(`built ${path.relative(root, out)} (${FILES.length + 1} files)`);
+console.log(`built ${path.relative(root, out)} (${SHARED_FILES.length + 1} files)`);

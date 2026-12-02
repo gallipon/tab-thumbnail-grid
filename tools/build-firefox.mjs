@@ -5,49 +5,24 @@
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { root, SHARED_FILES, FIREFOX_ONLY_FILES, crc32 } from "./lib.mjs";
 
-const root = path.resolve(import.meta.dirname, "..");
 const outFile = path.join(root, "dist", "firefox.zip");
+const FILES = ["manifest.json", ...SHARED_FILES, ...FIREFOX_ONLY_FILES];
 
-const FILES = [
-  "manifest.json",
-  "compat.js",
-  "db.js",
-  "capture.js",
-  "background.js",
-  "icon-reader.js",
-  "overview.html",
-  "overview.css",
-  "overview.js",
-  "icons/icon-16.png",
-  "icons/icon-32.png",
-  "icons/icon-48.png",
-  "icons/icon-128.png",
-];
-
-// manifest が参照しているファイルが入っているかを確かめる（入れ忘れると AMO で落ちる）
+// 参照されているファイルが入っているかを確かめる（入れ忘れると AMO で落ちる、または一覧が開かない）
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "manifest.json"), "utf8"));
+const html = fs.readFileSync(path.join(root, "overview.html"), "utf8");
 const referenced = [
   ...manifest.background.scripts,
   ...Object.values(manifest.icons),
   ...Object.values(manifest.action.default_icon),
+  ...[...html.matchAll(/<(?:script|link)[^>]+(?:src|href)="([^"]+)"/g)].map((m) => m[1]),
 ];
 const missing = referenced.filter((f) => !FILES.includes(f));
 if (missing.length) {
-  console.error("manifest が参照しているのに FILES に無い:", missing.join(", "));
+  console.error("参照されているのに FILES（tools/lib.mjs）に無い:", missing.join(", "));
   process.exit(1);
-}
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
 }
 
 function dosDateTime(d) {

@@ -42,7 +42,7 @@ html, body {
   top: 0;
   z-index: 10;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* 1段に収める。収まらない設定は ⚙ の中へ移す（layoutBar） */
   align-items: center;
   gap: 8px 16px;
   padding: 10px 20px;
@@ -50,11 +50,30 @@ html, body {
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
+/* 設定を全部 ⚙ に入れても収まらないほど狭いときだけ、2段を許す */
+.bar.wrap { flex-wrap: wrap; }
+/* 縮むのは検索窓だけ。ボタンや件数は文字を折り返さない */
+.bar > * { flex-shrink: 0; white-space: nowrap; }
+.bar > .search-wrap { flex-shrink: 1; }
 
-#search {
+.inline-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
+.inline-settings:empty { display: none; }
+
+.search-wrap {
+  position: relative;
+  display: flex;
   flex: 1 1 260px;
+  min-width: 220px; /* これより狭くなるなら、設定を ⚙ へ移す */
   max-width: 520px;
-  padding: 7px 10px;
+}
+#search {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 32px 7px 10px; /* 右は × の分をあける */
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--card);
@@ -62,13 +81,71 @@ html, body {
   font: inherit;
 }
 #search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* Chrome 標準の × は隠し、Firefox と見た目を揃えた自前の × を使う */
+#search::-webkit-search-cancel-button { appearance: none; }
+
+.search-clear {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  width: 22px;
+  height: 22px;
+  transform: translateY(-50%);
+  border: none;
+  border-radius: 50%;
+  background: var(--ph);
+  color: var(--sub);
+  font-size: 15px;
+  line-height: 22px;
+  padding: 0;
+  cursor: pointer;
+}
+.search-clear[hidden] { display: none; }
+.search-clear:hover { background: var(--line); color: var(--fg); }
 
 .count { color: var(--sub); min-width: 4em; }
 .ctl { display: flex; align-items: center; gap: 6px; color: var(--sub); }
 .ctl select { font: inherit; }
 
+/* バーの右側（撮影関係のボタンと ⚙）を右へ寄せる */
+.spacer { flex: 1; }
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 表示の設定（⚙ で開く popover）。バーの右上に出す */
+.settings {
+  position: fixed;
+  inset: 52px 16px auto auto;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-hover);
+}
+.settings:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 260px;
+}
+.settings .ctl { justify-content: space-between; }
+.settings .ctl.check { justify-content: flex-start; }
+.settings .ctl[hidden] { display: none; }
+
 .grant {
-  margin-left: auto;
   padding: 6px 10px;
   border: 1px solid var(--accent);
   border-radius: 8px;
@@ -163,7 +240,6 @@ html, body {
 .ph-letter img { width: 28px; height: 28px; }
 .ph-host { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.grant + .grant { margin-left: 0; }
 
 .toggle, .danger {
   padding: 6px 10px;
@@ -206,7 +282,6 @@ html, body {
 .grid.dup-mode { row-gap: 16px; }
 
 .progress {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -214,7 +289,6 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 .progress[hidden] { display: none; }
-.progress + .grant { margin-left: 0; }
 .progress progress { width: 160px; accent-color: var(--accent); }
 .cancel {
   padding: 3px 10px;
@@ -239,6 +313,19 @@ html, body {
 }
 .load:hover { background: var(--accent); color: var(--card); }
 
+/* 撮影中・撮影し終えた直後にカードへ重ねる表示 */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000000a6;
+  color: #fff;
+  font-weight: 600;
+  z-index: 1;
+}
+.overlay.done { background: #0a7d3ecc; }
+
 .badge {
   position: absolute;
   left: 6px;
@@ -254,7 +341,7 @@ html, body {
   white-space: nowrap;
 }
 
-.close {
+.close, .recapture {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -271,8 +358,11 @@ html, body {
   opacity: 0;
   transition: opacity 100ms;
 }
-.card:hover .close, .card:focus-visible .close, .close:focus-visible { opacity: 1; }
+.card:hover .close, .card:focus-visible .close, .close:focus-visible,
+.card:hover .recapture, .card:focus-visible .recapture, .recapture:focus-visible { opacity: 1; }
 .close:hover { background: #d70022; }
+.recapture { right: 34px; } /* × の左隣 */
+.recapture:hover { background: var(--accent); color: #fff; }
 
 .meta {
   display: flex;
