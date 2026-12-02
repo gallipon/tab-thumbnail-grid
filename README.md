@@ -6,6 +6,8 @@ Thumbnails are stored only on your device. The extension never sends anything an
 
 > The user interface is in English and Japanese, following the browser's language.
 
+日本語: [README.ja.md](README.ja.md)
+
 ## Features
 
 - Open the overview with **Alt+Shift+G** or the toolbar button; press it again or **Esc** to go back
@@ -13,6 +15,9 @@ Thumbnails are stored only on your device. The extension never sends anything an
 - Drag a card to reorder the tab
 - Duplicate tabs are marked and can be closed in one go (pinned tabs are kept)
 - Sort by tab order, reverse order or last visited; adjustable thumbnail size and number of columns
+- Recapture a thumbnail from its card (↻)
+- Settings sit next to the search box when there is room, and move into the ⚙ menu when there is not
+- Choose where the overview tab opens: next to the current tab or at the end
 - Dark mode follows the system setting
 - Works in private / incognito windows if you allow it. Their thumbnails are kept in memory only
 
@@ -79,15 +84,3 @@ User-facing text lives in `_locales/en/messages.json` and `_locales/ja/messages.
 ## License
 
 [Mozilla Public License 2.0](LICENSE)
-
----
-
-## 日本語
-
-今のウィンドウのタブを、iPad のタブ一覧のようにページのサムネイルの並びで表示する、Firefox と Chrome 用の拡張機能です。
-サムネイルはこの端末の中にだけ保存し、外部へは何も送りません。画面はブラウザの表示言語に合わせて、日本語か英語で表示します。
-
-- Alt+Shift+G かツールバーのボタンで開き、もう一度押すか Esc で戻ります
-- 検索、キーボード操作、ドラッグでの並べ替え、重複したタブの表示とまとめて閉じる操作ができます
-- Firefox は見ていないタブも切り替えずに撮影します。Chrome にはその仕組みが無いため、表示中のタブを数秒おきに撮り直し、最後に見た状態を残します
-- 読み込み方とビルドの手順は、上の英語の説明を見てください
