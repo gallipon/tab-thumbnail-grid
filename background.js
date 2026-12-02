@@ -215,10 +215,17 @@ async function toggle() {
   const stale = inWindow.filter(isOverview).map((t) => t.id);
   if (stale.length) await api.tabs.remove(stale).catch(() => {});
 
+  // 一覧タブの位置（一覧の設定「一覧の位置」）: 今のタブの隣か、末尾。
+  // 末尾は index を省かずに明示する（openerTabId があると、省いたとき開いたタブの近くに入るブラウザがあるため）
+  const { overviewPos } = await api.storage.local.get({ overviewPos: "next" });
+  // 古い一覧タブが左にあった場合、閉じたことで今のタブの位置が変わるので取り直す
+  const current = stale.length ? await api.tabs.get(active.id).catch(() => active) : active;
+  const index = overviewPos === "end" ? inWindow.length - stale.length : current.index + 1;
+
   await api.tabs.create({
     url: `${OVERVIEW_URL}?prev=${active.id}`,
     windowId: active.windowId,
-    index: active.index + 1,
+    index,
     openerTabId: active.id,
   });
 }

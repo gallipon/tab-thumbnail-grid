@@ -21,6 +21,7 @@ const $size = document.getElementById("size");
 const $cols = document.getElementById("cols");
 const $order = document.getElementById("order");
 const $start = document.getElementById("start");
+const $overviewPos = document.getElementById("overview-pos");
 const $grant = document.getElementById("grant");
 const $count = document.getElementById("count");
 const $empty = document.getElementById("empty");
@@ -46,7 +47,8 @@ const loadFailures = new Map(); // タブ ID -> 一括撮影・表示して撮�
 const cardCache = new Map(); // タブ ID -> { sig, el }（中身が同じカードは作り直さない）
 
 // ======== 設定 ========
-const DEFAULTS = { size: 260, cols: 0, order: "asc", start: "active", skipShowConfirm: false };
+// overviewPos は背景処理（background.js の toggle）が一覧を開くときに読む
+const DEFAULTS = { size: 260, cols: 0, order: "asc", start: "active", overviewPos: "next", skipShowConfirm: false };
 const settings = { ...DEFAULTS };
 
 function applySettings() {
@@ -57,6 +59,7 @@ function applySettings() {
   $cols.value = String(settings.cols);
   $order.value = settings.order;
   $start.value = settings.start;
+  $overviewPos.value = settings.overviewPos;
 }
 
 async function loadSettings() {
@@ -65,6 +68,7 @@ async function loadSettings() {
   settings.cols = Number(saved.cols) || 0;
   settings.order = ["asc", "desc", "recent"].includes(saved.order) ? saved.order : DEFAULTS.order;
   settings.start = ["active", "top", "bottom"].includes(saved.start) ? saved.start : DEFAULTS.start;
+  settings.overviewPos = ["next", "end"].includes(saved.overviewPos) ? saved.overviewPos : DEFAULTS.overviewPos;
   settings.skipShowConfirm = saved.skipShowConfirm === true;
   applySettings();
 }
@@ -89,6 +93,10 @@ $order.addEventListener("change", () => {
 $start.addEventListener("change", () => {
   settings.start = $start.value;
   api.storage.local.set({ start: settings.start });
+});
+$overviewPos.addEventListener("change", () => {
+  settings.overviewPos = $overviewPos.value;
+  api.storage.local.set({ overviewPos: settings.overviewPos });
 });
 
 // 並び順を当てたタブの配列（tabs はタブバーの順のまま持つ）
