@@ -62,25 +62,25 @@ const TG_CAP = (() => {
   //   allowBackground  見ていないタブも撮る（Firefox のみ有効）
   //   requireActive    撮影の間ずっと表示中であること（前面に出して撮るとき）
   //   shouldSave       保存の直前に呼ぶ。false を返すと保存しない（変化の無い画像を書かないため）
-  // 戻り値: { result, msg }。result が "ok" で始まれば保存した。それ以外は撮れなかった理由。
+  // 戻り値: { result, msg }。result は撮影の結果（compat.js の makeResult。isOk なら保存した）。
   // msg は保存したときの通知の内容
   async function captureAndSave(tab, { allowBackground = false, requireActive = false, shouldSave = null } = {}) {
     let dataUrl;
     try {
       dataUrl = await grab(tab, { allowBackground });
     } catch (e) {
-      return { result: `撮影エラー: ${e && e.message}` };
+      return { result: makeResult("error", e && e.message) };
     }
-    if (!dataUrl) return { result: tab.active ? "権限なし" : "見ていないタブは撮れない" };
+    if (!dataUrl) return { result: makeResult(tab.active ? "no-permission" : "not-visible") };
 
     const after = await api.tabs.get(tab.id).catch(() => null);
-    if (!after) return { result: "タブが閉じられた" };
-    if (after.url !== tab.url) return { result: "撮影中に遷移した" };
-    if ((requireActive || tab.active) && !after.active) return { result: "撮影中に切り替わった" };
-    if (shouldSave && !shouldSave(dataUrl)) return { result: "変化なし" };
+    if (!after) return { result: makeResult("closed") };
+    if (after.url !== tab.url) return { result: makeResult("navigated") };
+    if ((requireActive || tab.active) && !after.active) return { result: makeResult("switched") };
+    if (shouldSave && !shouldSave(dataUrl)) return { result: makeResult("unchanged") };
 
     const msg = await save(tab, dataUrl);
-    return { result: tab.status === "complete" ? "ok" : "ok（読み込み完了前に撮影）", msg };
+    return { result: makeResult(tab.status === "complete" ? "ok" : "ok-partial"), msg };
   }
 
   // favicon を保存する（Firefox 用）。Chrome は _favicon/ で直接読めるので何もしない。

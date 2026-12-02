@@ -131,13 +131,15 @@ async function refreshPermission() {
   $grant.hidden = permAll;
 }
 
+// 画面の固定の文言を訳す（overview.html の data-i18n）。ほかのファイルが文言を上書きする前に行う
+document.documentElement.lang = api.i18n.getUILanguage();
+document.title = t("overviewTitle");
+applyI18n(document);
+
 // Firefox は見ていないタブも撮れるようになる。Chrome は「切り替えたタブ」を撮れるようになるだけ
-if (!CAN_CAPTURE_BACKGROUND) {
-  $grant.textContent = "切り替えたタブを自動で撮影する…";
-  $grant.title = "タブを切り替えるたびに、そのタブのサムネイルを撮れるようにします。全サイトへのアクセス許可が要ります";
-  $loadAll.title =
-    "画像の無いタブを1枚ずつ表示して撮影し、最後に一覧へ戻ります。休止中だったタブは休止に戻します。途中で別のタブを開くと止まります";
-}
+$grant.textContent = t(CAN_CAPTURE_BACKGROUND ? "grantAll" : "grantSwitch");
+$grant.title = t(CAN_CAPTURE_BACKGROUND ? "grantAllTitle" : "grantSwitchTitle");
+$loadAll.title = t(CAN_CAPTURE_BACKGROUND ? "loadAllUnloadedTitle" : "loadAllMissingTitle");
 
 $grant.addEventListener("click", () => {
   // permissions.request はユーザー操作のハンドラ内で同期的に呼ぶ必要がある

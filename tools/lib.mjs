@@ -20,6 +20,8 @@ export const SHARED_FILES = [
   "icons/icon-32.png",
   "icons/icon-48.png",
   "icons/icon-128.png",
+  "_locales/en/messages.json",
+  "_locales/ja/messages.json",
 ];
 export const FIREFOX_ONLY_FILES = ["icon-reader.js"]; // favicon をページのキャッシュから読む（Chrome は _favicon/ を使う）
 

@@ -56,7 +56,7 @@ $closeDups.addEventListener("click", () => {
   if (!ids.length) return;
   if (!$closeDups.classList.contains("armed")) {
     $closeDups.classList.add("armed");
-    $closeDups.textContent = `${ids.length} 個のタブを閉じます。もう一度押すと実行`;
+    $closeDups.textContent = t("closeDuplicatesConfirm", ids.length);
     armTimer = setTimeout(() => {
       disarmCloseDups();
       render();
