@@ -16,6 +16,7 @@ const prevTabId = Number(new URLSearchParams(location.search).get("prev")) || nu
 // ======== 画面の部品 ========
 const $grid = document.getElementById("grid");
 const $search = document.getElementById("search");
+const $searchClear = document.getElementById("search-clear");
 const $size = document.getElementById("size");
 const $cols = document.getElementById("cols");
 const $order = document.getElementById("order");

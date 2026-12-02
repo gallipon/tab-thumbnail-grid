@@ -192,6 +192,13 @@ document.addEventListener("keydown", (ev) => {
 
 $search.addEventListener("input", render);
 
+// 検索欄の右端の ×。検索を空にして、続けて打てるように検索欄にカーソルを残す
+$searchClear.addEventListener("click", () => {
+  $search.value = "";
+  render();
+  $search.focus();
+});
+
 // ======== 変化の追従 ========
 api.tabs.onCreated.addListener(scheduleRefresh);
 api.tabs.onRemoved.addListener(scheduleRefresh);

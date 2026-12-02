@@ -175,6 +175,8 @@ function renderCards({ shown, dupCount, groupStarts }) {
 
 // ======== 上部の表示（件数・重複・一括撮影のボタン） ========
 function renderToolbar({ terms, groups, shown }) {
+  $searchClear.hidden = !$search.value;
+
   const extra = groups.reduce((n, g) => n + g.length - 1, 0);
   $dups.hidden = extra === 0 && !dupOnly;
   $dups.setAttribute("aria-pressed", String(dupOnly));

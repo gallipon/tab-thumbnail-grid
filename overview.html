@@ -8,7 +8,10 @@
 </head>
 <body>
   <header class="bar">
-    <input id="search" type="search" placeholder="タイトル・URL で検索（/）" autocomplete="off" spellcheck="false">
+    <span class="search-wrap">
+      <input id="search" type="search" placeholder="タイトル・URL で検索（/）" autocomplete="off" spellcheck="false">
+      <button id="search-clear" type="button" class="search-clear" hidden title="検索をクリア（Esc）" aria-label="検索をクリア">×</button>
+    </span>
     <span id="count" class="count"></span>
     <label class="ctl">大きさ
       <input id="size" type="range" min="140" max="520" step="20">
