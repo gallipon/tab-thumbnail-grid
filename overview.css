@@ -42,7 +42,7 @@ html, body {
   top: 0;
   z-index: 10;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap; /* 1段に収める。収まらない設定は ⚙ の中へ移す（layoutBar） */
   align-items: center;
   gap: 8px 16px;
   padding: 10px 20px;
@@ -50,11 +50,24 @@ html, body {
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
 }
+/* 設定を全部 ⚙ に入れても収まらないほど狭いときだけ、2段を許す */
+.bar.wrap { flex-wrap: wrap; }
+/* 縮むのは検索窓だけ。ボタンや件数は文字を折り返さない */
+.bar > * { flex-shrink: 0; white-space: nowrap; }
+.bar > .search-wrap { flex-shrink: 1; }
+
+.inline-settings {
+  display: flex;
+  align-items: center;
+  gap: 8px 16px;
+}
+.inline-settings:empty { display: none; }
 
 .search-wrap {
   position: relative;
   display: flex;
   flex: 1 1 260px;
+  min-width: 220px; /* これより狭くなるなら、設定を ⚙ へ移す */
   max-width: 520px;
 }
 #search {

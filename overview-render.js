@@ -210,7 +210,52 @@ function renderToolbar({ terms, groups, shown }) {
   const pending = batchTargets().length;
   $loadAll.hidden = pending === 0 || !!progress;
   $loadAll.textContent = CAN_CAPTURE_BACKGROUND ? `休止タブを撮影（${pending}）` : `未撮影のタブを撮影（${pending}）`;
+  layoutBar();
 }
+
+// ======== バーの配置: 幅に余裕があれば設定を検索窓の横に並べ、収まらない分は ⚙ の中へ ========
+// 左の項目ほど最後まで横に残る。重複や撮影関係のボタンは、設定より優先してバーに残す
+const BAR_ITEMS = ["set-size", "set-order", "set-cols", "set-start", "set-pos"].map((id) =>
+  document.getElementById(id)
+);
+const $bar = document.querySelector(".bar");
+const $inlineSettings = document.getElementById("inline-settings");
+const $settingsBtn = document.getElementById("settings-btn");
+const $confirmSetting = document.getElementById("confirm-setting");
+let barLayoutKey = "";
+
+// 先頭から n 個を横に、残りを ⚙ の中に置く
+function placeBarItems(n) {
+  BAR_ITEMS.forEach((item, i) => {
+    if (i < n) $inlineSettings.append(item);
+    else $settings.insertBefore(item, $confirmSetting);
+  });
+  // ⚙ の中が空なら ⚙ を隠す（Chrome は「一括撮影の前に確認を出す」が常に中にある）
+  $settingsBtn.hidden = n === BAR_ITEMS.length && $confirmSetting.hidden;
+}
+
+const barFits = () => $bar.scrollWidth <= $bar.clientWidth + 1;
+
+// バーの幅か、バーに出ているボタンが変わったときだけ置き直す。
+// 描画のたびに置き直すと、操作中の選択欄が動いてフォーカスが外れるため
+function layoutBar() {
+  const shown = [...$bar.children]
+    .filter((c) => c !== $inlineSettings && c !== $settings && !c.hidden)
+    .map((c) => `${c.id}:${c.textContent.length}`)
+    .join(",");
+  const key = `${$bar.clientWidth}|${shown}`;
+  if (key === barLayoutKey) return;
+
+  $bar.classList.remove("wrap");
+  let n = BAR_ITEMS.length;
+  placeBarItems(n);
+  while (n > 0 && !barFits()) placeBarItems(--n);
+  // 設定を全部 ⚙ に入れても収まらないほど狭いときだけ、2段を許す
+  $bar.classList.toggle("wrap", !barFits());
+  barLayoutKey = `${$bar.clientWidth}|${shown}`;
+}
+
+new ResizeObserver(() => layoutBar()).observe($bar);
 
 // 使われなくなった blob: URL を解放する
 function releaseUnusedThumbs() {

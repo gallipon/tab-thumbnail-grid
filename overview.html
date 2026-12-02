@@ -15,6 +15,8 @@
     <span id="count" class="count"></span>
     <button id="dups" type="button" class="toggle" hidden aria-pressed="false" title="同じ URL のタブだけを並べます（# 以下は無視）"></button>
     <button id="closedups" type="button" class="danger" hidden></button>
+    <!-- 幅に余裕があるとき、設定欄の項目をここに並べる（overview-render.js の layoutBar） -->
+    <span id="inline-settings" class="inline-settings"></span>
     <span class="spacer"></span>
     <span id="progress" class="progress" hidden>
       <progress id="progbar" value="0" max="1"></progress>
@@ -26,31 +28,31 @@
     <button id="settings-btn" type="button" class="icon-btn" popovertarget="settings" title="表示の設定" aria-label="表示の設定">⚙</button>
     <!-- 表示の設定。⚙ で開き、外側のクリックか Esc で閉じる（popover） -->
     <div id="settings" class="settings" popover>
-      <label class="ctl">大きさ
+      <label class="ctl" id="set-size">大きさ
         <input id="size" type="range" min="140" max="520" step="20">
       </label>
-      <label class="ctl">列数
+      <label class="ctl" id="set-cols">列数
         <select id="cols">
           <option value="0">自動</option>
           <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
           <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
         </select>
       </label>
-      <label class="ctl">並び
+      <label class="ctl" id="set-order">並び
         <select id="order">
           <option value="asc">タブの順</option>
           <option value="desc">逆順（新しいタブが上）</option>
           <option value="recent">最近見た順</option>
         </select>
       </label>
-      <label class="ctl">開いたとき
+      <label class="ctl" id="set-start">開いたとき
         <select id="start">
           <option value="active">今のタブ</option>
           <option value="top">先頭</option>
           <option value="bottom">末尾</option>
         </select>
       </label>
-      <label class="ctl" title="次に一覧を開くときの、一覧タブの位置">一覧の位置
+      <label class="ctl" id="set-pos" title="次に一覧を開くときの、一覧タブの位置">一覧の位置
         <select id="overview-pos">
           <option value="next">今のタブの隣</option>
           <option value="end">末尾</option>
