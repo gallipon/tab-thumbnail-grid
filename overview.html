@@ -46,7 +46,24 @@
   </header>
   <main id="grid" class="grid" role="listbox" aria-label="タブ"></main>
   <p id="empty" class="empty" hidden>一致するタブはありません</p>
+  <dialog id="confirm" class="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">未撮影のタブを撮影します</h2>
+    <p>画像の無いタブを <strong id="confirm-count"></strong> 枚、<strong>1枚ずつ前面に出して</strong>撮影します。
+      撮影中は画面のタブが次々に切り替わりますが、拡張機能の動作です。</p>
+    <ul>
+      <li>目安の時間: <span id="confirm-time"></span></li>
+      <li>終わると、この一覧に戻ります。休止中だったタブは休止に戻します</li>
+      <li>途中でやめるときは、別のタブをクリックしてください。そこで止まります</li>
+    </ul>
+    <label class="confirm-skip"><input id="confirm-skip" type="checkbox"> 次から表示しない</label>
+    <div class="confirm-buttons">
+      <button id="confirm-cancel" type="button" class="cancel">やめる</button>
+      <button id="confirm-ok" type="button" class="grant">撮影を始める</button>
+    </div>
+  </dialog>
+  <script src="compat.js"></script>
   <script src="db.js"></script>
+  <script src="capture.js"></script>
   <script src="overview.js"></script>
 </body>
 </html>

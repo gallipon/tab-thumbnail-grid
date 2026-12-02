@@ -117,3 +117,43 @@ const TG_DB = (() => {
 
   return { keyFor, iconKeys, put, getMany, prune };
 })();
+
+// プライベートウィンドウのタブの保存先。ディスクには書かず、storage.session（メモリ）に置く。
+// 背景処理（Manifest V3 ではしばらく使わないと止まる）が止まっても消えず、ブラウザを閉じると消える。
+// 最後のプライベートウィンドウが閉じたら clear() で消す（background.js）。
+// 値は data: URL。キーは "t:<URL>"（サムネイル）と "i:<icons のキー>"（favicon）。
+// 古い順に捨てるため、種類ごとにキーの並び（"idx:t" / "idx:i"）を持つ
+const TG_PRIV = (() => {
+  const MAX = { t: 100, i: 300 }; // Chrome の storage.session は 10MB まで。サムネイル1枚は数十KB
+  const store = () => api.storage.session;
+
+  async function setItem(kind, key, value) {
+    const idxKey = `idx:${kind}`;
+    const got = await store().get(idxKey);
+    let idx = (got[idxKey] || []).filter((k) => k !== key);
+    idx.push(key);
+    const drop = idx.length > MAX[kind] ? idx.slice(0, idx.length - MAX[kind]) : [];
+    idx = idx.slice(drop.length);
+    if (drop.length) await store().remove(drop.map((k) => `${kind}:${k}`));
+    await store().set({ [`${kind}:${key}`]: value, [idxKey]: idx });
+  }
+
+  async function getMany(kind, keys) {
+    const out = {};
+    if (!keys.length) return out;
+    const got = await store().get(keys.map((k) => `${kind}:${k}`));
+    for (const k of keys) {
+      const v = got[`${kind}:${k}`];
+      if (v) out[k] = v;
+    }
+    return out;
+  }
+
+  return {
+    setThumb: (key, dataUrl) => setItem("t", key, dataUrl),
+    setIcon: (key, dataUrl) => setItem("i", key, dataUrl),
+    getThumbs: (keys) => getMany("t", keys),
+    getIcons: (keys) => getMany("i", keys),
+    clear: () => store().clear(),
+  };
+})();

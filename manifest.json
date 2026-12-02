@@ -1,7 +1,7 @@
 {
-  "manifest_version": 2,
+  "manifest_version": 3,
   "name": "Tab Thumbnail Grid",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shows the tabs in the current window as a grid of page thumbnails. Switch, search, close and find duplicate tabs. Thumbnails stay on your device; nothing is sent anywhere.",
   "browser_specific_settings": {
     "gecko": {
@@ -12,19 +12,24 @@
       }
     }
   },
-  "permissions": ["tabs", "activeTab", "storage"],
-  "optional_permissions": ["<all_urls>"],
+  "permissions": ["tabs", "activeTab", "storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
   "incognito": "spanning",
   "background": {
-    "scripts": ["db.js", "background.js"]
+    "scripts": ["compat.js", "db.js", "capture.js", "background.js"]
   },
-  "browser_action": {
+  "action": {
     "default_title": "タブ一覧 (Alt+Shift+G)",
-    "default_icon": "icons/grid.svg"
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
   },
   "icons": {
-    "48": "icons/grid.svg",
-    "96": "icons/grid.svg"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
   },
   "commands": {
     "toggle-overview": {

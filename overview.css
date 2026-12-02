@@ -293,6 +293,25 @@ html, body {
 
 .empty { text-align: center; color: var(--sub); margin-top: 48px; }
 
+/* 一括撮影の確認（Chrome） */
+.confirm {
+  max-width: 460px;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-hover);
+  line-height: 1.6;
+}
+.confirm::backdrop { background: #00000080; }
+.confirm h2 { margin: 0 0 8px; font-size: 16px; }
+.confirm p, .confirm ul { margin: 8px 0; }
+.confirm ul { padding-left: 1.2em; color: var(--sub); }
+.confirm-skip { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: var(--sub); }
+.confirm-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.confirm-buttons .grant { margin-left: 0; }
+
 @media (prefers-reduced-motion: reduce) {
   .thumb, .close { transition: none; }
 }

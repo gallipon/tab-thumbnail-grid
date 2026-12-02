@@ -1,6 +1,6 @@
 "use strict";
 
-const OVERVIEW_URL = browser.runtime.getURL("overview.html");
+const OVERVIEW_URL = api.runtime.getURL("overview.html");
 const prevTabId = Number(new URLSearchParams(location.search).get("prev")) || null;
 
 const $grid = document.getElementById("grid");
@@ -22,7 +22,7 @@ let dupOnly = false;
 
 let selfTab = null;
 let tabs = [];
-let hasAllUrls = false;
+let permAll = false; // 全サイトへのアクセス許可（<all_urls>）があるか
 let progress = null; // { done, total }（休止タブの読み込み中だけ）
 const thumbUrls = new Map(); // key -> blob: URL
 const iconData = new Map(); // icons のキー -> data: URL
@@ -30,7 +30,7 @@ const requested = new Set(); // 撮影を頼んだタブ ID（同じタブを何
 const requestedIcons = new Set(); // favicon の保存を頼んだタブ ID
 const loadFailures = new Map(); // タブ ID -> 「読み込んで撮る」が失敗した理由
 const cardCache = new Map(); // タブ ID -> { sig, el }（中身が同じカードは作り直さない）
-const DEFAULTS = { size: 260, cols: 0, order: "asc", start: "active" };
+const DEFAULTS = { size: 260, cols: 0, order: "asc", start: "active", skipShowConfirm: false };
 const settings = { ...DEFAULTS };
 const $order = document.getElementById("order");
 const $start = document.getElementById("start");
@@ -47,24 +47,25 @@ function applySettings() {
 }
 
 async function loadSettings() {
-  const saved = await browser.storage.local.get(DEFAULTS);
+  const saved = await api.storage.local.get(DEFAULTS);
   settings.size = Number(saved.size) || DEFAULTS.size;
   settings.cols = Number(saved.cols) || 0;
   settings.order = ["asc", "desc", "recent"].includes(saved.order) ? saved.order : DEFAULTS.order;
   settings.start = ["active", "top", "bottom"].includes(saved.start) ? saved.start : DEFAULTS.start;
+  settings.skipShowConfirm = saved.skipShowConfirm === true;
   applySettings();
 }
 
 $order.addEventListener("change", () => {
   settings.order = $order.value;
-  browser.storage.local.set({ order: settings.order });
+  api.storage.local.set({ order: settings.order });
   render();
   const focused = cardOf(document.activeElement);
   if (focused) focused.scrollIntoView({ block: "center" });
 });
 $start.addEventListener("change", () => {
   settings.start = $start.value;
-  browser.storage.local.set({ start: settings.start });
+  api.storage.local.set({ start: settings.start });
 });
 
 // 並び順を当てたタブの配列（tabs はタブバーの順のまま持つ）
@@ -80,21 +81,29 @@ $size.addEventListener("input", () => {
   settings.size = Number($size.value);
   applySettings();
 });
-$size.addEventListener("change", () => browser.storage.local.set({ size: settings.size }));
+$size.addEventListener("change", () => api.storage.local.set({ size: settings.size }));
 $cols.addEventListener("change", () => {
   settings.cols = Number($cols.value);
   applySettings();
-  browser.storage.local.set({ cols: settings.cols });
+  api.storage.local.set({ cols: settings.cols });
 });
 
 // ---- 権限 ----
 async function refreshPermission() {
-  hasAllUrls = await browser.permissions.contains({ origins: ["<all_urls>"] });
-  $grant.hidden = hasAllUrls;
+  permAll = await hasAllUrls();
+  $grant.hidden = permAll;
+}
+
+// Firefox は見ていないタブも撮れるようになる。Chrome は「切り替えたタブ」を撮れるようになるだけ
+if (!CAN_CAPTURE_BACKGROUND) {
+  $grant.textContent = "切り替えたタブを自動で撮影する…";
+  $grant.title = "タブを切り替えるたびに、そのタブのサムネイルを撮れるようにします。全サイトへのアクセス許可が要ります";
+  $loadAll.title =
+    "画像の無いタブを1枚ずつ表示して撮影し、最後に一覧へ戻ります。休止中だったタブは休止に戻します。途中で別のタブを開くと止まります";
 }
 $grant.addEventListener("click", () => {
   // permissions.request はユーザー操作のハンドラ内で同期的に呼ぶ必要がある
-  browser.permissions.request({ origins: ["<all_urls>"] }).then(async (granted) => {
+  api.permissions.request({ origins: ["<all_urls>"] }).then(async (granted) => {
     if (!granted) return;
     await refreshPermission();
     requested.clear();
@@ -103,12 +112,8 @@ $grant.addEventListener("click", () => {
 });
 
 // ---- データ ----
-function isCapturableUrl(url) {
-  return /^(https?|file):/.test(url || "");
-}
-
 async function refresh() {
-  const all = await browser.tabs.query({ windowId: selfTab.windowId });
+  const all = await api.tabs.query({ windowId: selfTab.windowId });
   tabs = all.filter((t) => t.id !== selfTab.id && !t.hidden && !(t.url || "").startsWith(OVERVIEW_URL));
   const missing = tabs.map((t) => TG_DB.keyFor(t.url)).filter((k) => !thumbUrls.has(k));
   const iconMissing = new Set();
@@ -117,19 +122,20 @@ async function refresh() {
   }
 
   if (selfTab.incognito) {
-    // プライベートウィンドウ: ディスクの DB は使わず、背景ページのメモリから受け取る
-    const res = await browser.runtime
-      .sendMessage({ type: "get-private", thumbKeys: missing, iconKeys: [...iconMissing] })
-      .catch(() => null);
-    if (res) {
-      for (const [key, d] of Object.entries(res.thumbs || {})) thumbUrls.set(key, d);
-      for (const [key, d] of Object.entries(res.icons || {})) iconData.set(key, d);
+    // プライベートウィンドウ: ディスクの DB は使わず、メモリ（storage.session）から読む
+    const thumbs = await TG_PRIV.getThumbs(missing).catch(() => ({}));
+    for (const [key, d] of Object.entries(thumbs)) thumbUrls.set(key, d);
+    if (!HAS_FAVICON_API) {
+      const icons = await TG_PRIV.getIcons([...iconMissing]).catch(() => ({}));
+      for (const [key, d] of Object.entries(icons)) iconData.set(key, d);
     }
   } else {
     const recs = await TG_DB.getMany("thumbs", missing);
     for (const [key, rec] of recs) thumbUrls.set(key, URL.createObjectURL(rec.blob));
-    const icons = await TG_DB.getMany("icons", [...iconMissing]);
-    for (const [key, rec] of icons) iconData.set(key, rec.data);
+    if (!HAS_FAVICON_API) {
+      const icons = await TG_DB.getMany("icons", [...iconMissing]);
+      for (const [key, rec] of icons) iconData.set(key, rec.data);
+    }
   }
   render();
 }
@@ -138,42 +144,283 @@ async function refresh() {
 function requestMissing() {
   const loaded = tabs.filter((t) => !t.discarded && t.status === "complete" && isCapturableUrl(t.url));
 
-  const iconIds = loaded
-    .filter((t) => t.favIconUrl && !iconFor(t) && !requestedIcons.has(t.id))
-    .map((t) => t.id);
-  if (iconIds.length) {
-    iconIds.forEach((id) => requestedIcons.add(id));
-    browser.runtime.sendMessage({ type: "cache-icons", tabIds: iconIds }).catch(() => {});
+  if (!HAS_FAVICON_API) {
+    const iconIds = loaded
+      .filter((t) => t.favIconUrl && !iconFor(t) && !requestedIcons.has(t.id))
+      .map((t) => t.id);
+    if (iconIds.length) {
+      iconIds.forEach((id) => requestedIcons.add(id));
+      notify({ type: "cache-icons", tabIds: iconIds });
+    }
   }
 
-  if (!hasAllUrls) return;
+  if (!CAN_CAPTURE_BACKGROUND || !permAll) return;
   const ids = loaded
     .filter((t) => !thumbUrls.has(TG_DB.keyFor(t.url)) && !requested.has(t.id))
     .map((t) => t.id);
   if (!ids.length) return;
   ids.forEach((id) => requested.add(id));
-  browser.runtime.sendMessage({ type: "capture-missing", tabIds: ids }).catch(() => {});
+  notify({ type: "capture-missing", tabIds: ids });
 }
 
-// 休止タブを背景のまま読み込んで撮る。権限が無ければ先に許可を求める
+// ---- 休止タブを読み込んで撮る（Firefox のみ。利用者が押したときだけ） ----
+// 一覧ページの中で行う。背景処理は Manifest V3 ではしばらくすると止まるため、長い処理を置かない。
+// 一覧を閉じると途中で止まる（読み込み中だった1件は読み込まれたまま残る）
+const LOAD_TIMEOUT = 20000; // 読み込みを待つ上限（ms）
+const STABLE_MS = 1500; // 読み込み完了がこの時間続いたら撮る
+const loadQueue = [];
+let loading = false;
+let loadTotal = 0;
+let loadDone = 0;
+
+// 権限が無ければ先に許可を求める
 // （permissions.request はクリックの中で同期的に呼ぶ必要があるので、await を挟まずに呼ぶ）
 function loadAndCapture(ids) {
-  if (!ids.length) return;
-  const ready = hasAllUrls
-    ? Promise.resolve(true)
-    : browser.permissions.request({ origins: ["<all_urls>"] });
+  if (!ids.length || showing) return;
+  const ready = permAll ? Promise.resolve(true) : api.permissions.request({ origins: ["<all_urls>"] });
   ready.then(async (ok) => {
     if (!ok) return;
     await refreshPermission();
-    browser.runtime.sendMessage({ type: "load-and-capture", tabIds: ids }).catch(() => {});
+    for (const id of ids) {
+      if (!loadQueue.includes(id)) {
+        loadQueue.push(id);
+        loadTotal++;
+      }
+    }
+    setProgress({ done: loadDone, total: loadTotal });
+    if (!loading) runLoadQueue();
   });
 }
 
-function discardedWithoutThumb() {
-  return tabs.filter((t) => t.discarded && isCapturableUrl(t.url) && !thumbUrls.has(TG_DB.keyFor(t.url)));
+async function runLoadQueue() {
+  loading = true;
+  $cancel.disabled = false;
+  const rediscard = []; // Chrome: 撮り終えてから休止へ戻すタブ
+  while (loadQueue.length) {
+    const id = loadQueue.shift();
+    let result;
+    try {
+      // Firefox は前面に出さずに読み込んで撮る。Chrome は1枚ずつ前面に出して撮る
+      result = CAN_CAPTURE_BACKGROUND ? await loadOne(id) : await showOne(id, rediscard);
+    } catch (e) {
+      result = `エラー: ${e && e.message}`;
+    }
+    // 撮影中に利用者が別のタブを開いたら、取り合わないように残りをやめる
+    if (String(result).includes("切り替わった")) {
+      loadTotal -= loadQueue.length;
+      loadQueue.length = 0;
+    }
+    if (String(result).startsWith("ok")) loadFailures.delete(id);
+    else loadFailures.set(id, String(result));
+    const tab = await api.tabs.get(id).catch(() => null);
+    // 記録だけ。console.warn にすると Chrome の chrome://extensions の「エラー」に並ぶので使わない
+    // （失敗の理由はカードにも出る）
+    const where = tab ? (tab.incognito ? "(プライベート)" : tab.url) : `(tab ${id})`;
+    if (String(result).startsWith("ok")) console.debug("[tabgrid] 撮影:", result, where);
+    else console.log("[tabgrid] 撮影できなかった:", result, where);
+    loadDone++;
+    setProgress({ done: loadDone, total: loadTotal });
+    scheduleRefresh();
+  }
+  if (!CAN_CAPTURE_BACKGROUND) await finishShowing(rediscard);
+  loading = false;
+  loadDone = 0;
+  loadTotal = 0;
+  setProgress(null);
 }
 
-$loadAll.addEventListener("click", () => loadAndCapture(discardedWithoutThumb().map((t) => t.id)));
+// 条件を満たすまで待つ。時間切れでも最後に見たタブを返す（閉じられたら null）
+async function waitTab(tabId, timeout, cond) {
+  const end = Date.now() + timeout;
+  let t = null;
+  do {
+    t = await api.tabs.get(tabId).catch(() => null);
+    if (!t || cond(t)) return t;
+    await sleep(300);
+  } while (Date.now() < end);
+  return t;
+}
+
+// 休止しておらず、status が complete のまま stableMs 続くまで待つ。
+// 完了の直後にリダイレクトやスクリプトでまた読み込み中に戻るページがあるため
+async function waitStable(tabId, timeout, stableMs) {
+  const end = Date.now() + timeout;
+  let since = null;
+  let t = null;
+  do {
+    t = await api.tabs.get(tabId).catch(() => null);
+    if (!t) return null;
+    if (!t.discarded && t.status === "complete") {
+      if (since === null) since = Date.now();
+      if (Date.now() - since >= stableMs) return t;
+    } else {
+      since = null;
+    }
+    await sleep(250);
+  } while (Date.now() < end);
+  return t;
+}
+
+// 結果を文字列で返す（"ok" で始まらなければ撮れなかった理由）
+async function loadOne(tabId) {
+  const tab = await api.tabs.get(tabId).catch(() => null);
+  if (!tab) return "タブが閉じられた";
+  if (!isCapturableUrl(tab.url)) return "撮影できない URL";
+  const wasDiscarded = tab.discarded;
+
+  if (wasDiscarded) {
+    // 前面には出さずに読み込む
+    try {
+      await api.tabs.reload(tabId);
+    } catch (e) {
+      await api.tabs.update(tabId, { url: tab.url });
+    }
+    // reload がエラーにならずに何もしなかった場合（休止のまま）も、URL を開き直す
+    const t = await waitTab(tabId, 3000, (x) => !x.discarded);
+    if (t && t.discarded) await api.tabs.update(tabId, { url: tab.url }).catch(() => {});
+  }
+  const t = await waitStable(tabId, LOAD_TIMEOUT, STABLE_MS);
+  if (!t) return "タブが閉じられた";
+  if (t.discarded) return "読み込まれなかった";
+
+  // 待ちきれなかったページ（重い・読み込みが続く）も、その時点の状態で撮る
+  let result;
+  try {
+    const dataUrl = await TG_CAP.grab(t, { allowBackground: true });
+    const after = await api.tabs.get(tabId).catch(() => null);
+    if (!dataUrl) result = "撮影できなかった";
+    else if (!after || after.url !== t.url) result = "撮影中に遷移した";
+    else {
+      applyUpdate(await TG_CAP.save(t, dataUrl)); // 自分の送った通知は自分に届かないので直接反映
+      result = t.status === "complete" ? "ok" : "ok（読み込み完了前に撮影）";
+    }
+  } catch (e) {
+    result = `撮影エラー: ${e && e.message}`;
+  }
+  const iconMsg = await TG_CAP.cacheIcon(t).catch(() => null);
+  if (iconMsg) applyUpdate(iconMsg);
+
+  // 元の休止状態に戻す。途中で利用者が開いたタブはそのまま
+  if (wasDiscarded) {
+    const now = await api.tabs.get(tabId).catch(() => null);
+    if (now && !now.active && !now.discarded) await api.tabs.discard(tabId).catch(() => {});
+  }
+  return result;
+}
+
+// ---- 表示して撮影（Chrome のみ。利用者が押したときだけ） ----
+// タブを一度前面に出し、表示が落ち着いたら撮って一覧へ戻る。
+// 休止中だったタブは前面に出すと読み込まれるので、撮影後に休止へ戻す。
+// 一覧ページから撮るには全サイトへのアクセス許可が要る（activeTab は拡張のボタン・ショートカットでしか付かない）
+let showing = false;
+
+function showAndCapture(tabId) {
+  if (CAN_CAPTURE_BACKGROUND || showing || loading) return;
+  const ready = permAll ? Promise.resolve(true) : api.permissions.request({ origins: ["<all_urls>"] });
+  ready.then(async (ok) => {
+    if (!ok || showing || loading) return;
+    await refreshPermission();
+    showing = true;
+    const rediscard = [];
+    let result;
+    try {
+      result = await showOne(tabId, rediscard);
+    } catch (e) {
+      result = `エラー: ${e && e.message}`;
+    } finally {
+      await finishShowing(rediscard);
+      showing = false;
+    }
+    if (String(result).startsWith("ok")) loadFailures.delete(tabId);
+    else loadFailures.set(tabId, String(result));
+    scheduleRefresh();
+  });
+}
+
+// 一覧へ戻してから、休止中だったタブを休止に戻す（表示中のタブは休止できない）
+async function finishShowing(rediscard) {
+  await api.tabs.update(selfTab.id, { active: true }).catch(() => {});
+  for (const id of rediscard) {
+    const t = await api.tabs.get(id).catch(() => null);
+    if (t && !t.active && !t.discarded) await api.tabs.discard(id).catch(() => {});
+  }
+}
+
+// 1枚を前面に出して撮る。休止中だったタブは rediscard に入れる（戻すのは finishShowing）。
+// 結果を文字列で返す（"ok" で始まらなければ撮れなかった理由）
+async function showOne(tabId, rediscard) {
+  const tab = await api.tabs.get(tabId).catch(() => null);
+  if (!tab) return "タブが閉じられた";
+  if (!isCapturableUrl(tab.url)) return "撮影できない URL";
+  const wasDiscarded = tab.discarded;
+  if (wasDiscarded) rediscard.push(tabId);
+  await api.tabs.update(tabId, { active: true });
+  // 読み込み済みのタブは描画を待つだけでよい。休止中だったタブは読み込みが落ち着くまで待つ
+  const t =
+    !wasDiscarded && tab.status === "complete"
+      ? await sleep(400).then(() => api.tabs.get(tabId).catch(() => null))
+      : await waitStable(tabId, LOAD_TIMEOUT, STABLE_MS);
+  if (!t) return "タブが閉じられた";
+  if (!t.active) return "撮影前に切り替わった";
+  await sleep(300); // 描画が落ち着くのを待つ
+
+  let result;
+  try {
+    const dataUrl = await TG_CAP.grab(t, { allowBackground: false });
+    const after = await api.tabs.get(tabId).catch(() => null);
+    if (!dataUrl) result = "撮影できなかった";
+    else if (!after || !after.active) result = "撮影中に切り替わった";
+    else if (after.url !== t.url) result = "撮影中に遷移した";
+    else {
+      applyUpdate(await TG_CAP.save(t, dataUrl)); // 自分の送った通知は自分に届かないので直接反映
+      result = t.status === "complete" ? "ok" : "ok（読み込み完了前に撮影）";
+    }
+  } catch (e) {
+    result = `撮影エラー: ${e && e.message}`;
+  }
+  return result;
+}
+
+// 一括撮影の対象。Firefox は休止タブのうち画像の無いもの。
+// Chrome は見ていないタブを撮れないので、休止に関係なく画像の無いタブすべて
+function discardedWithoutThumb() {
+  return tabs.filter(
+    (t) =>
+      (CAN_CAPTURE_BACKGROUND ? t.discarded : true) &&
+      isCapturableUrl(t.url) &&
+      !thumbUrls.has(TG_DB.keyFor(t.url))
+  );
+}
+
+// Chrome の一括撮影はタブが次々に前面に出て「画面を乗っ取られた」ように見えるので、先に確認を出す。
+// 「撮影を始める」のクリックの中で loadAndCapture を呼ぶ（許可の要求はクリックの中でしか出せないため）
+const $confirm = document.getElementById("confirm");
+const $confirmSkip = document.getElementById("confirm-skip");
+
+$loadAll.addEventListener("click", () => {
+  const targets = discardedWithoutThumb();
+  if (CAN_CAPTURE_BACKGROUND || settings.skipShowConfirm) {
+    loadAndCapture(targets.map((t) => t.id));
+    return;
+  }
+  const slow = targets.filter((t) => t.discarded).length;
+  const sec = Math.ceil((targets.length - slow) * 1.2 + slow * 4); // 読み込み済み 約1秒、休止中 数秒
+  document.getElementById("confirm-count").textContent = String(targets.length);
+  document.getElementById("confirm-time").textContent =
+    sec < 60 ? `約${sec}秒` : `約${Math.round(sec / 60)}分`;
+  $confirmSkip.checked = false;
+  $confirm.showModal();
+});
+
+document.getElementById("confirm-cancel").addEventListener("click", () => $confirm.close());
+document.getElementById("confirm-ok").addEventListener("click", () => {
+  $confirm.close();
+  if ($confirmSkip.checked) {
+    settings.skipShowConfirm = true;
+    api.storage.local.set({ skipShowConfirm: true });
+  }
+  loadAndCapture(discardedWithoutThumb().map((t) => t.id));
+});
 
 // 進み具合は即座に出す（タブ一覧の再描画を待たない）
 function renderProgress() {
@@ -191,9 +438,11 @@ function setProgress(p) {
 }
 
 $cancel.addEventListener("click", () => {
+  // 待ちの分を捨てる。読み込み中の1件は最後まで進めて休止に戻す
   $cancel.disabled = true;
+  loadTotal -= loadQueue.length;
+  loadQueue.length = 0;
   $progtext.textContent = "中止しています…（読み込み中の1件が終わるまで）";
-  browser.runtime.sendMessage({ type: "load-cancel" }).catch(() => {});
 });
 
 let refreshTimer = null;
@@ -218,9 +467,11 @@ function matches(tab, terms) {
   return terms.every((t) => hay.includes(t));
 }
 
-// 外部への通信をしないため、favicon は data: URL だけを使う。
-// タブが data: で持っていればそれ、無ければ背景ページが保存したもの（favicon の URL → オリジンの順）
+// 外部への通信をしないため、favicon は外の URL を使わない。
+//   Chrome:  ブラウザが保存している favicon を _favicon/ で読む（拡張内の URL。通信なし）
+//   Firefox: タブが data: で持っていればそれ、無ければ保存したもの（favicon の URL → オリジンの順）
 function iconFor(tab) {
+  if (HAS_FAVICON_API) return /^https?:/.test(tab.url || "") ? faviconApiUrl(tab.url) : null;
   if (tab.favIconUrl && tab.favIconUrl.startsWith("data:")) return tab.favIconUrl;
   for (const k of TG_DB.iconKeys(tab.url, tab.favIconUrl)) {
     const d = iconData.get(k);
@@ -298,7 +549,7 @@ $closeDups.addEventListener("click", () => {
     return;
   }
   disarmCloseDups();
-  browser.tabs.remove(ids);
+  api.tabs.remove(ids);
 });
 
 function activeId() {
@@ -339,13 +590,21 @@ function buildCard(tab, isActive, dupCount, groupStart) {
     host.className = "ph-host";
     host.textContent = hostOf(tab.url);
     ph.append(letter, host);
-    if (tab.discarded && isCapturableUrl(tab.url)) {
+    if (CAN_CAPTURE_BACKGROUND && tab.discarded && isCapturableUrl(tab.url)) {
       const load = document.createElement("button");
       load.className = "load";
       load.type = "button";
       load.textContent = "読み込んで撮る";
       load.title = "タブを切り替えずに読み込み、撮影してから休止に戻します";
       ph.append(load);
+    } else if (!CAN_CAPTURE_BACKGROUND && isCapturableUrl(tab.url)) {
+      // Chrome は見ていないタブを撮れないので、押されたときだけ一度表示して撮る
+      const show = document.createElement("button");
+      show.className = "load show";
+      show.type = "button";
+      show.textContent = "表示して撮影";
+      show.title = "このタブを一度表示して撮影し、一覧に戻ります（休止中なら撮影後に休止へ戻します）";
+      ph.append(show);
     }
     thumb.append(ph);
   }
@@ -355,7 +614,7 @@ function buildCard(tab, isActive, dupCount, groupStart) {
   if (failure && !src) badge = `撮影失敗: ${failure}`;
   else if (tab.discarded) badge = "休止中";
   else if (!isCapturableUrl(tab.url)) badge = "プレビュー不可";
-  else if (!src && !hasAllUrls) badge = "未撮影";
+  else if (!src && !(CAN_CAPTURE_BACKGROUND && permAll)) badge = "未撮影";
   if (tab.pinned) badge = badge ? `📌 ${badge}` : "📌";
   if (badge) {
     const b = document.createElement("span");
@@ -433,7 +692,7 @@ function render() {
     const sig = JSON.stringify([
       t.title, t.url, t.discarded, t.pinned,
       thumbUrls.get(TG_DB.keyFor(t.url)) || "", iconFor(t) || "",
-      isActive, dc, gs, loadFailures.get(t.id) || "", hasAllUrls, dupOnly, canDrag(),
+      isActive, dc, gs, loadFailures.get(t.id) || "", permAll, dupOnly, canDrag(),
     ]);
     const cached = cardCache.get(t.id);
     if (cached && cached.sig === sig) return cached.el;
@@ -473,7 +732,7 @@ function render() {
   $empty.hidden = shown.length > 0;
   const pending = discardedWithoutThumb().length;
   $loadAll.hidden = pending === 0 || !!progress;
-  $loadAll.textContent = `休止タブを撮影（${pending}）`;
+  $loadAll.textContent = CAN_CAPTURE_BACKGROUND ? `休止タブを撮影（${pending}）` : `未撮影のタブを撮影（${pending}）`;
 
   // 差し替えでフォーカスが外れたときだけ戻す。スクロールはさせない
   if (focusedId && !(document.activeElement && document.activeElement.dataset.id === focusedId)) {
@@ -493,8 +752,8 @@ function render() {
 
 // ---- 操作 ----
 async function leave(targetId) {
-  if (targetId != null) await browser.tabs.update(targetId, { active: true }).catch(() => {});
-  await browser.tabs.remove(selfTab.id);
+  if (targetId != null) await api.tabs.update(targetId, { active: true }).catch(() => {});
+  await api.tabs.remove(selfTab.id);
 }
 
 function cards() {
@@ -511,7 +770,7 @@ $grid.addEventListener("click", (ev) => {
   const id = Number(card.dataset.id);
   if (ev.target.closest(".close")) {
     ev.stopPropagation();
-    browser.tabs.remove(id);
+    api.tabs.remove(id);
     return;
   }
   if (ev.target.closest(".dup")) {
@@ -527,6 +786,11 @@ $grid.addEventListener("click", (ev) => {
     }
     return;
   }
+  if (ev.target.closest(".show")) {
+    ev.stopPropagation();
+    showAndCapture(id);
+    return;
+  }
   if (ev.target.closest(".load")) {
     ev.stopPropagation();
     loadAndCapture([id]);
@@ -540,7 +804,7 @@ $grid.addEventListener("auxclick", (ev) => {
   const card = cardOf(ev.target);
   if (card && ev.button === 1) {
     ev.preventDefault();
-    browser.tabs.remove(Number(card.dataset.id));
+    api.tabs.remove(Number(card.dataset.id));
   }
 });
 
@@ -599,7 +863,7 @@ $grid.addEventListener("drop", (ev) => {
   let index = before ? target.index : target.index + 1;
   if (moving.index < index) index--;
   if (index !== moving.index) {
-    browser.tabs.move(moving.id, { index }).catch((e) => console.warn("move failed", e));
+    api.tabs.move(moving.id, { index }).catch((e) => console.warn("move failed", e));
   }
 });
 
@@ -631,6 +895,7 @@ function moveFocus(from, dir) {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.isComposing) return;
+  if ($confirm.open) return; // 確認の画面のキー操作（Esc で閉じる等）は dialog に任せる
   const inSearch = ev.target === $search;
   const card = cardOf(document.activeElement);
 
@@ -687,7 +952,7 @@ document.addEventListener("keydown", (ev) => {
       const i = list.indexOf(card);
       const neighbor = list[i + 1] || list[i - 1];
       if (neighbor) neighbor.focus();
-      browser.tabs.remove(Number(card.dataset.id));
+      api.tabs.remove(Number(card.dataset.id));
       return;
     }
   }
@@ -701,47 +966,37 @@ document.addEventListener("keydown", (ev) => {
 $search.addEventListener("input", render);
 
 // ---- 変化の追従 ----
-browser.tabs.onCreated.addListener(scheduleRefresh);
-browser.tabs.onRemoved.addListener(scheduleRefresh);
-browser.tabs.onMoved.addListener(scheduleRefresh);
-browser.tabs.onAttached.addListener(scheduleRefresh);
-browser.tabs.onDetached.addListener(scheduleRefresh);
-browser.tabs.onUpdated.addListener(scheduleRefresh, {
-  properties: ["title", "status", "url", "favIconUrl", "discarded", "hidden", "pinned"],
-});
-browser.permissions.onAdded.addListener(refreshPermission);
-browser.permissions.onRemoved.addListener(refreshPermission);
+api.tabs.onCreated.addListener(scheduleRefresh);
+api.tabs.onRemoved.addListener(scheduleRefresh);
+api.tabs.onMoved.addListener(scheduleRefresh);
+api.tabs.onAttached.addListener(scheduleRefresh);
+api.tabs.onDetached.addListener(scheduleRefresh);
+onTabUpdated(scheduleRefresh, ["title", "status", "url", "favIconUrl", "discarded", "hidden", "pinned"]);
+api.permissions.onAdded.addListener(refreshPermission);
+api.permissions.onRemoved.addListener(refreshPermission);
 
-browser.runtime.onMessage.addListener((msg) => {
-  // 画像の更新は、自分と同じ種類（通常／プライベート）のウィンドウの分だけ受け取る
-  const sameKind = msg && !!msg.incognito === !!(selfTab && selfTab.incognito);
-  if (msg && msg.type === "thumb-updated") {
-    if (!sameKind) return;
+// 画像の更新を反映する。自分と同じ種類（通常／プライベート）のウィンドウの分だけ受け取る
+function applyUpdate(msg) {
+  if (!msg || !!msg.incognito !== !!(selfTab && selfTab.incognito)) return;
+  if (msg.type === "thumb-updated") {
     const old = thumbUrls.get(msg.key);
     if (old && old.startsWith("blob:")) URL.revokeObjectURL(old);
     thumbUrls.delete(msg.key);
     scheduleRefresh();
-  } else if (msg && msg.type === "icon-updated" && Array.isArray(msg.keys)) {
-    if (!sameKind) return;
+  } else if (msg.type === "icon-updated" && Array.isArray(msg.keys)) {
     msg.keys.forEach((k) => iconData.delete(k));
     scheduleRefresh();
-  } else if (msg && msg.type === "load-result") {
-    if (String(msg.result).startsWith("ok")) loadFailures.delete(msg.tabId);
-    else loadFailures.set(msg.tabId, String(msg.result));
-    scheduleRefresh();
-  } else if (msg && msg.type === "load-progress") {
-    if (!progress) $cancel.disabled = false;
-    setProgress(msg);
   }
+}
+api.runtime.onMessage.addListener((msg) => {
+  applyUpdate(msg);
 });
 
 // ---- 起動 ----
 (async () => {
-  selfTab = await browser.tabs.getCurrent();
+  selfTab = await api.tabs.getCurrent();
   await Promise.all([loadSettings(), refreshPermission()]);
   await refresh();
-  // 一覧を開き直したときも、実行中なら進み具合を出す
-  setProgress(await browser.runtime.sendMessage({ type: "load-status" }).catch(() => null));
   requestMissing();
   // 開いたときの位置
   const list = cards();
