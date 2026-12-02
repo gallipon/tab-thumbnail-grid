@@ -94,8 +94,45 @@ html, body {
 .ctl { display: flex; align-items: center; gap: 6px; color: var(--sub); }
 .ctl select { font: inherit; }
 
+/* バーの右側（撮影関係のボタンと ⚙）を右へ寄せる */
+.spacer { flex: 1; }
+
+.icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.icon-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 表示の設定（⚙ で開く popover）。バーの右上に出す */
+.settings {
+  position: fixed;
+  inset: 52px 16px auto auto;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: var(--shadow-hover);
+}
+.settings:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 260px;
+}
+.settings .ctl { justify-content: space-between; }
+.settings .ctl.check { justify-content: flex-start; }
+.settings .ctl[hidden] { display: none; }
+
 .grant {
-  margin-left: auto;
   padding: 6px 10px;
   border: 1px solid var(--accent);
   border-radius: 8px;
@@ -190,7 +227,6 @@ html, body {
 .ph-letter img { width: 28px; height: 28px; }
 .ph-host { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.grant + .grant { margin-left: 0; }
 
 .toggle, .danger {
   padding: 6px 10px;
@@ -233,7 +269,6 @@ html, body {
 .grid.dup-mode { row-gap: 16px; }
 
 .progress {
-  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -241,7 +276,6 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 .progress[hidden] { display: none; }
-.progress + .grant { margin-left: 0; }
 .progress progress { width: 160px; accent-color: var(--accent); }
 .cancel {
   padding: 3px 10px;
@@ -265,6 +299,19 @@ html, body {
   cursor: pointer;
 }
 .load:hover { background: var(--accent); color: var(--card); }
+
+/* 撮影中・撮影し終えた直後にカードへ重ねる表示 */
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000000a6;
+  color: #fff;
+  font-weight: 600;
+  z-index: 1;
+}
+.overlay.done { background: #0a7d3ecc; }
 
 .badge {
   position: absolute;

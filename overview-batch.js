@@ -35,9 +35,31 @@ function ensurePermission() {
   return permAll ? Promise.resolve(true) : api.permissions.request({ origins: ["<all_urls>"] });
 }
 
+// 撮影を始めるとき: カードに「撮影中…」を重ねる
+function markBusy(tabId) {
+  busyIds.add(tabId);
+  clearTimeout(doneIds.get(tabId));
+  doneIds.delete(tabId);
+  render();
+}
+
+// 撮影を終えたとき: 結果を記録し、撮れたならカードに「✓ 撮影しました」を少しの間重ねる。
+// 同じページだと撮り直しても見た目がほとんど変わらず、終わったことが分からないため
 function recordResult(tabId, result) {
-  if (String(result).startsWith("ok")) loadFailures.delete(tabId);
-  else loadFailures.set(tabId, String(result));
+  busyIds.delete(tabId);
+  if (String(result).startsWith("ok")) {
+    loadFailures.delete(tabId);
+    doneIds.set(
+      tabId,
+      setTimeout(() => {
+        doneIds.delete(tabId);
+        render();
+      }, 2000)
+    );
+  } else {
+    loadFailures.set(tabId, String(result));
+  }
+  render();
 }
 
 // ======== 一括撮影 ========
@@ -63,6 +85,7 @@ async function runLoadQueue() {
   const rediscard = []; // Chrome: 撮り終えてから休止へ戻すタブ
   while (loadQueue.length) {
     const id = loadQueue.shift();
+    markBusy(id);
     let result;
     try {
       result = CAN_CAPTURE_BACKGROUND ? await loadOne(id) : await showOne(id, rediscard);
@@ -140,6 +163,7 @@ function showAndCapture(tabId) {
     if (!ok || showing || loading) return;
     await refreshPermission();
     showing = true;
+    markBusy(tabId);
     const rediscard = [];
     let result;
     try {
@@ -212,6 +236,7 @@ document.getElementById("confirm-ok").addEventListener("click", () => {
   $confirm.close();
   if ($confirmSkip.checked) {
     settings.skipShowConfirm = true;
+    $showConfirm.checked = false; // 設定欄の「一括撮影の前に確認を出す」にも反映
     api.storage.local.set({ skipShowConfirm: true });
   }
   loadAndCapture(batchTargets().map((t) => t.id));

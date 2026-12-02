@@ -171,7 +171,8 @@ function onCardKey(ev, card) {
 
 document.addEventListener("keydown", (ev) => {
   if (ev.isComposing) return;
-  if ($confirm.open) return; // 確認の画面のキー操作（Esc で閉じる等）は dialog に任せる
+  // 確認の画面・設定欄が開いているときのキー操作（Esc で閉じる等）は、それぞれに任せる
+  if ($confirm.open || $settings.matches(":popover-open")) return;
 
   if (ev.key === "Escape") {
     ev.preventDefault();

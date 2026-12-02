@@ -13,38 +13,9 @@
       <button id="search-clear" type="button" class="search-clear" hidden title="検索をクリア（Esc）" aria-label="検索をクリア">×</button>
     </span>
     <span id="count" class="count"></span>
-    <label class="ctl">大きさ
-      <input id="size" type="range" min="140" max="520" step="20">
-    </label>
-    <label class="ctl">列数
-      <select id="cols">
-        <option value="0">自動</option>
-        <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
-        <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
-      </select>
-    </label>
-    <label class="ctl">並び
-      <select id="order">
-        <option value="asc">タブの順</option>
-        <option value="desc">逆順（新しいタブが上）</option>
-        <option value="recent">最近見た順</option>
-      </select>
-    </label>
-    <label class="ctl">開いたとき
-      <select id="start">
-        <option value="active">今のタブ</option>
-        <option value="top">先頭</option>
-        <option value="bottom">末尾</option>
-      </select>
-    </label>
-    <label class="ctl" title="次に一覧を開くときの、一覧タブの位置">一覧の位置
-      <select id="overview-pos">
-        <option value="next">今のタブの隣</option>
-        <option value="end">末尾</option>
-      </select>
-    </label>
     <button id="dups" type="button" class="toggle" hidden aria-pressed="false" title="同じ URL のタブだけを並べます（# 以下は無視）"></button>
     <button id="closedups" type="button" class="danger" hidden></button>
+    <span class="spacer"></span>
     <span id="progress" class="progress" hidden>
       <progress id="progbar" value="0" max="1"></progress>
       <span id="progtext"></span>
@@ -52,6 +23,43 @@
     </span>
     <button id="loadall" class="grant" hidden title="休止中のタブを切り替えずに1つずつ読み込み、撮影してから休止に戻します"></button>
     <button id="grant" class="grant" hidden title="今見ていないタブも、切り替えずにサムネイルを撮れるようにします。全サイトへのアクセス許可が要ります">すべてのタブを撮影する…</button>
+    <button id="settings-btn" type="button" class="icon-btn" popovertarget="settings" title="表示の設定" aria-label="表示の設定">⚙</button>
+    <!-- 表示の設定。⚙ で開き、外側のクリックか Esc で閉じる（popover） -->
+    <div id="settings" class="settings" popover>
+      <label class="ctl">大きさ
+        <input id="size" type="range" min="140" max="520" step="20">
+      </label>
+      <label class="ctl">列数
+        <select id="cols">
+          <option value="0">自動</option>
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option>
+          <option>6</option><option>7</option><option>8</option><option>9</option><option>10</option>
+        </select>
+      </label>
+      <label class="ctl">並び
+        <select id="order">
+          <option value="asc">タブの順</option>
+          <option value="desc">逆順（新しいタブが上）</option>
+          <option value="recent">最近見た順</option>
+        </select>
+      </label>
+      <label class="ctl">開いたとき
+        <select id="start">
+          <option value="active">今のタブ</option>
+          <option value="top">先頭</option>
+          <option value="bottom">末尾</option>
+        </select>
+      </label>
+      <label class="ctl" title="次に一覧を開くときの、一覧タブの位置">一覧の位置
+        <select id="overview-pos">
+          <option value="next">今のタブの隣</option>
+          <option value="end">末尾</option>
+        </select>
+      </label>
+      <label class="ctl check" id="confirm-setting" hidden>
+        <input id="show-confirm" type="checkbox"> 一括撮影の前に確認を出す
+      </label>
+    </div>
   </header>
   <main id="grid" class="grid" role="listbox" aria-label="タブ"></main>
   <p id="empty" class="empty" hidden>一致するタブはありません</p>

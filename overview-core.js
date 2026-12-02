@@ -22,6 +22,8 @@ const $cols = document.getElementById("cols");
 const $order = document.getElementById("order");
 const $start = document.getElementById("start");
 const $overviewPos = document.getElementById("overview-pos");
+const $settings = document.getElementById("settings");
+const $showConfirm = document.getElementById("show-confirm");
 const $grant = document.getElementById("grant");
 const $count = document.getElementById("count");
 const $empty = document.getElementById("empty");
@@ -45,6 +47,8 @@ const requested = new Set(); // 撮影を頼んだタブ ID（同じタブを何
 const requestedIcons = new Set(); // favicon の保存を頼んだタブ ID
 const loadFailures = new Map(); // タブ ID -> 一括撮影・表示して撮影が失敗した理由
 const cardCache = new Map(); // タブ ID -> { sig, el }（中身が同じカードは作り直さない）
+const busyIds = new Set(); // 撮影中のタブ ID（カードに「撮影中…」を重ねる）
+const doneIds = new Map(); // 撮影し終えたタブ ID -> 表示を消すタイマー（カードに「✓ 撮影しました」を少しの間重ねる）
 
 // ======== 設定 ========
 // overviewPos は背景処理（background.js の toggle）が一覧を開くときに読む
@@ -60,6 +64,7 @@ function applySettings() {
   $order.value = settings.order;
   $start.value = settings.start;
   $overviewPos.value = settings.overviewPos;
+  $showConfirm.checked = !settings.skipShowConfirm;
 }
 
 async function loadSettings() {
@@ -97,6 +102,12 @@ $start.addEventListener("change", () => {
 $overviewPos.addEventListener("change", () => {
   settings.overviewPos = $overviewPos.value;
   api.storage.local.set({ overviewPos: settings.overviewPos });
+});
+// 一括撮影の前の確認（Chrome のみ。確認の画面の「次から表示しない」を元に戻せるように）
+document.getElementById("confirm-setting").hidden = CAN_CAPTURE_BACKGROUND;
+$showConfirm.addEventListener("change", () => {
+  settings.skipShowConfirm = !$showConfirm.checked;
+  api.storage.local.set({ skipShowConfirm: settings.skipShowConfirm });
 });
 
 // 並び順を当てたタブの配列（tabs はタブバーの順のまま持つ）

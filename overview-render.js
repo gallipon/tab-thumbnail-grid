@@ -84,6 +84,10 @@ function buildCard(tab, isActive, dupCount, groupStart) {
     thumb.append(placeholder(tab));
   }
 
+  // 撮影中・撮影し終えた直後の表示（撮り直しても見た目が変わらないページでも、終わったことが分かるように）
+  if (busyIds.has(tab.id)) thumb.append(el("div", "overlay", "撮影中…"));
+  else if (doneIds.has(tab.id)) thumb.append(el("div", "overlay done", "✓ 撮影しました"));
+
   const badge = badgeText(tab, !!src);
   if (badge) thumb.append(el("span", "badge", badge));
   if (dupCount > 1) {
@@ -122,6 +126,7 @@ function cardSignature(t, isActive, dupCount, groupStart) {
     t.title, t.url, t.discarded, t.pinned,
     thumbUrls.get(TG_DB.keyFor(t.url)) || "", iconFor(t) || "",
     isActive, dupCount, groupStart, loadFailures.get(t.id) || "", permAll, dupOnly, canDrag(),
+    busyIds.has(t.id), doneIds.has(t.id),
   ]);
 }
 
