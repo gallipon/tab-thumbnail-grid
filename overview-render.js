@@ -91,6 +91,18 @@ function buildCard(tab, isActive, dupCount, groupStart) {
       button("dup", `重複 ×${dupCount}`, dupOnly ? "重複の表示を解除" : "重複しているタブだけを表示")
     );
   }
+  // 画像があるカードには撮り直すボタン（休止中で古い画像が残っているときなど）
+  if (src && isCapturableUrl(tab.url)) {
+    const again = button(
+      "recapture",
+      "↻",
+      CAN_CAPTURE_BACKGROUND
+        ? "撮り直す（タブを切り替えずに撮影。休止中なら読み込んで撮り、休止に戻します）"
+        : "撮り直す（このタブを一度表示して撮影し、一覧に戻ります）"
+    );
+    again.setAttribute("aria-label", "撮り直す");
+    thumb.append(again);
+  }
   const close = button("close", "×", "タブを閉じる");
   close.setAttribute("aria-label", "タブを閉じる");
   thumb.append(close);

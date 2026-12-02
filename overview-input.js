@@ -20,6 +20,10 @@ $grid.addEventListener("click", (ev) => {
       again.focus();
       again.scrollIntoView({ block: "center" });
     }
+  } else if (ev.target.closest(".recapture")) {
+    ev.stopPropagation();
+    if (CAN_CAPTURE_BACKGROUND) loadAndCapture([id]);
+    else showAndCapture(id);
   } else if (ev.target.closest(".show")) {
     ev.stopPropagation();
     showAndCapture(id);

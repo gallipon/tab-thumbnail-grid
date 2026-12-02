@@ -281,7 +281,7 @@ html, body {
   white-space: nowrap;
 }
 
-.close {
+.close, .recapture {
   position: absolute;
   top: 6px;
   right: 6px;
@@ -298,8 +298,11 @@ html, body {
   opacity: 0;
   transition: opacity 100ms;
 }
-.card:hover .close, .card:focus-visible .close, .close:focus-visible { opacity: 1; }
+.card:hover .close, .card:focus-visible .close, .close:focus-visible,
+.card:hover .recapture, .card:focus-visible .recapture, .recapture:focus-visible { opacity: 1; }
 .close:hover { background: #d70022; }
+.recapture { right: 34px; } /* × の左隣 */
+.recapture:hover { background: var(--accent); color: #fff; }
 
 .meta {
   display: flex;
