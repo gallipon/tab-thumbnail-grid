@@ -1,6 +1,6 @@
 "use strict";
 
-// 撮影と保存。背景処理と一覧ページ（休止タブの一括撮影）の両方から使う
+// 撮影と保存。背景処理（background.js）と一覧ページ（overview-batch.js）の両方から使う
 const TG_CAP = (() => {
   const THUMB_WIDTH = 480; // 保存する画像の幅（px）
 
@@ -52,9 +52,35 @@ const TG_CAP = (() => {
       const blob = await (await fetch(dataUrl)).blob();
       await TG_DB.put("thumbs", { key, blob, ts: Date.now() });
     }
-    const msg = { type: "thumb-updated", key, incognito: !!tab.incognito };
+    const msg = { type: MSG.THUMB_UPDATED, key, incognito: !!tab.incognito };
     notify(msg);
     return msg;
+  }
+
+  // 撮って、撮影中に遷移・切り替えが無かったかを確かめてから保存する（別ページの画像を保存しないため）。
+  // 背景処理の自動撮影・休止タブの読み込んで撮る・表示して撮影の3つが共通で使う。
+  //   allowBackground  見ていないタブも撮る（Firefox のみ有効）
+  //   requireActive    撮影の間ずっと表示中であること（前面に出して撮るとき）
+  //   shouldSave       保存の直前に呼ぶ。false を返すと保存しない（変化の無い画像を書かないため）
+  // 戻り値: { result, msg }。result が "ok" で始まれば保存した。それ以外は撮れなかった理由。
+  // msg は保存したときの通知の内容
+  async function captureAndSave(tab, { allowBackground = false, requireActive = false, shouldSave = null } = {}) {
+    let dataUrl;
+    try {
+      dataUrl = await grab(tab, { allowBackground });
+    } catch (e) {
+      return { result: `撮影エラー: ${e && e.message}` };
+    }
+    if (!dataUrl) return { result: tab.active ? "権限なし" : "見ていないタブは撮れない" };
+
+    const after = await api.tabs.get(tab.id).catch(() => null);
+    if (!after) return { result: "タブが閉じられた" };
+    if (after.url !== tab.url) return { result: "撮影中に遷移した" };
+    if ((requireActive || tab.active) && !after.active) return { result: "撮影中に切り替わった" };
+    if (shouldSave && !shouldSave(dataUrl)) return { result: "変化なし" };
+
+    const msg = await save(tab, dataUrl);
+    return { result: tab.status === "complete" ? "ok" : "ok（読み込み完了前に撮影）", msg };
   }
 
   // favicon を保存する（Firefox 用）。Chrome は _favicon/ で直接読めるので何もしない。
@@ -72,7 +98,7 @@ const TG_CAP = (() => {
         .executeScript({ target: { tabId: tab.id }, files: ["icon-reader.js"] })
         .catch(() => null);
       const res = await api.tabs
-        .sendMessage(tab.id, { type: "tabgrid-read-icon", url: tab.favIconUrl })
+        .sendMessage(tab.id, { type: MSG.READ_ICON, url: tab.favIconUrl })
         .catch(() => null);
       if (typeof res === "string" && res.startsWith("data:")) data = res;
     }
@@ -83,10 +109,44 @@ const TG_CAP = (() => {
       if (tab.incognito) await TG_PRIV.setIcon(key, data);
       else await TG_DB.put("icons", { key, data, ts: Date.now() });
     }
-    const msg = { type: "icon-updated", keys, incognito: !!tab.incognito };
+    const msg = { type: MSG.ICON_UPDATED, keys, incognito: !!tab.incognito };
     notify(msg);
     return msg;
   }
 
-  return { THUMB_WIDTH, grab, save, cacheIcon };
+  // ---- タブの状態を待つ ----
+
+  // 条件を満たすまで待つ。時間切れでも最後に見たタブを返す（閉じられたら null）
+  async function waitTab(tabId, timeout, cond) {
+    const end = Date.now() + timeout;
+    let t = null;
+    do {
+      t = await api.tabs.get(tabId).catch(() => null);
+      if (!t || cond(t)) return t;
+      await sleep(300);
+    } while (Date.now() < end);
+    return t;
+  }
+
+  // 休止しておらず、status が complete のまま stableMs 続くまで待つ。時間切れでも最後に見たタブを返す。
+  // 完了の直後にリダイレクトやスクリプトでまた読み込み中に戻るページがあるため、一度 complete を見ただけでは返さない
+  async function waitStable(tabId, timeout, stableMs) {
+    const end = Date.now() + timeout;
+    let since = null;
+    let t = null;
+    do {
+      t = await api.tabs.get(tabId).catch(() => null);
+      if (!t) return null;
+      if (!t.discarded && t.status === "complete") {
+        if (since === null) since = Date.now();
+        if (Date.now() - since >= stableMs) return t;
+      } else {
+        since = null;
+      }
+      await sleep(250);
+    } while (Date.now() < end);
+    return t;
+  }
+
+  return { THUMB_WIDTH, grab, save, captureAndSave, cacheIcon, waitTab, waitStable };
 })();

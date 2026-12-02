@@ -5,6 +5,8 @@
 // ページ自身として（content.fetch）HTTP キャッシュから読み、data: URL で返す。
 // cache: "only-if-cached" なので、キャッシュに無ければ失敗するだけで通信は起きない。
 // only-if-cached は mode: "same-origin" でしか使えないため、別オリジン（CDN 等）の favicon は取れない。
+// 注: メッセージの種類 "tabgrid-read-icon" は compat.js の MSG.READ_ICON と同じ文字列
+// （このファイルはページの中で動く別の実行環境なので、compat.js を読めない）
 if (!window.__tabgridIconReader) {
   window.__tabgridIconReader = true; // 同じページへ2回注入されても listener を重ねない
 

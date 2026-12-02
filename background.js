@@ -1,5 +1,7 @@
 "use strict";
 
+// 背景処理: 撮影のきっかけを拾って撮る・一覧タブを開閉する・キャッシュを整理する。
+//
 // Chrome では service worker として単独で読み込まれるので、共通部分をここで読む。
 // Firefox では manifest の background.scripts で先に読み込まれている（importScripts は無い）
 if (typeof importScripts === "function" && typeof TG_DB === "undefined") {
@@ -9,12 +11,13 @@ if (typeof importScripts === "function" && typeof TG_DB === "undefined") {
 // Manifest V3 の背景処理は、しばらく使わないと止まり、メモリの中身が消える。
 // - リスナーはすべて最上位で同期的に登録する（止まった後の起動でイベントを受けるため）
 // - 消えて困る状態は持たない。プライベートの画像は storage.session（TG_PRIV）、
-//   休止タブの一括撮影は一覧ページ側（overview.js）で行う
-// - 下の撮影キューと間引きのタイマーは数秒で終わるので、消えても実害は無い
+//   休止タブの一括撮影は一覧ページ側（overview-batch.js）で行う
+// - 下の撮影キューや間引きのタイマーは数秒で終わるので、消えても実害は無い
 
 const OVERVIEW_URL = api.runtime.getURL("overview.html");
 const MAX_THUMBS = 400; // サムネイルのキャッシュ上限
 const MAX_ICONS = 1000; // favicon のキャッシュ上限（キーは1つの favicon につき最大2件）
+const REVISIT_MS = 5000; // Chrome: 表示中のタブを撮り直す間隔
 
 function isOverview(tab) {
   return typeof tab.url === "string" && tab.url.startsWith(OVERVIEW_URL);
@@ -22,17 +25,21 @@ function isOverview(tab) {
 
 // 撮影してよいタブか。
 // - discarded（休止中）は撮らない。中身が無く、読み込ませると「勝手な再読み込み」になる
-//   （読み込むのは、一覧で利用者が「読み込んで撮る」を押したときだけ）
+//   （読み込むのは、一覧で利用者が押したときだけ）
 // - 読み込み中は撮らない（途中の画面が残る）
-// - about: / chrome: / view-source: / 他の拡張のページなどは API 側が拒否するので最初から外す
 function isCapturable(tab) {
   if (!tab || tab.discarded || tab.status !== "complete") return false;
   return isCapturableUrl(tab.url);
 }
 
-// ---- 撮影キュー（同時に1件ずつ、タブごとに間引く） ----
-const timers = new Map();
-const queued = new Set();
+function withTimeout(promise, ms) {
+  return Promise.race([promise, sleep(ms)]);
+}
+
+// ======== 撮影キュー（同時に1件ずつ、タブごとに間引く） ========
+
+const timers = new Map(); // タブ ID -> 間引き中のタイマー
+const queued = new Set(); // キューに入っているタブ ID
 let chain = Promise.resolve();
 
 function schedule(tabId, delay) {
@@ -56,7 +63,7 @@ function enqueue(tabId) {
   return chain;
 }
 
-// 結果を文字列で返す（"ok" 以外は撮れなかった理由）
+// 結果を文字列で返す（"ok" で始まらなければ撮れなかった理由）
 async function captureNow(tabId) {
   const tab = await api.tabs.get(tabId).catch(() => null);
   if (!tab) return "タブが閉じられた";
@@ -65,27 +72,23 @@ async function captureNow(tabId) {
     if (tab.status !== "complete") return "読み込み中";
     return "撮影できない URL";
   }
-
-  const dataUrl = await TG_CAP.grab(tab, { allowBackground: await hasAllUrls() });
-  if (!dataUrl) return tab.active ? "権限なし" : "見ていないタブは撮れない";
-
-  // 撮影の間に遷移・切り替えが起きていたら捨てる（別ページの画像を保存しないため）
-  const after = await api.tabs.get(tabId).catch(() => null);
-  if (!after || after.url !== tab.url) return "撮影中に遷移した";
-  if (tab.active && !after.active) return "撮影中に切り替わった";
-
-  // Chrome のみ: 前回と同じ画像なら保存しない（見ている間の撮り直しで、変化の無いページを何度も書かないため）
-  if (!CAN_CAPTURE_BACKGROUND) {
-    const sig = `${tab.url}|${quickHash(dataUrl)}`;
-    if (lastShot.get(tabId) === sig) return "変化なし";
-    lastShot.set(tabId, sig);
-  }
-
-  await TG_CAP.save(tab, dataUrl);
-  return "ok";
+  const { result } = await TG_CAP.captureAndSave(tab, {
+    allowBackground: await hasAllUrls(),
+    // Chrome は表示中のタブを数秒おきに撮り直すので、前回と同じ画像なら書かない
+    shouldSave: CAN_CAPTURE_BACKGROUND ? null : (dataUrl) => changedSince(tab, dataUrl),
+  });
+  return result;
 }
 
+// ---- 変化の無い画像を書かない（Chrome のみ） ----
 const lastShot = new Map(); // タブ ID -> 前回保存した画像の目印
+
+function changedSince(tab, dataUrl) {
+  const sig = `${tab.url}|${quickHash(dataUrl)}`;
+  if (lastShot.get(tab.id) === sig) return false;
+  lastShot.set(tab.id, sig);
+  return true;
+}
 
 function quickHash(s) {
   let h = 2166136261;
@@ -93,12 +96,11 @@ function quickHash(s) {
   return `${s.length}:${(h >>> 0).toString(36)}`;
 }
 
-// ---- 見ている間の撮り直し（Chrome のみ） ----
+// ======== 見ている間の撮り直し（Chrome のみ） ========
 // Chrome は見ていないタブを撮れず、タブを切り替えた後では離れたタブも撮れない。
 // そこで表示中のタブを数秒おきに撮り直し、離れる直前に近い画面をキャッシュに残す。
 // Chrome のウィンドウにフォーカスが無いあいだは止める（フォーカスが戻ると再開する）。
 // Firefox は離れるタブを captureTab で撮れるので使わない
-const REVISIT_MS = 5000;
 let revisitTimer = null;
 
 function startRevisit() {
@@ -116,11 +118,7 @@ async function revisitTick() {
   startRevisit();
 }
 
-function withTimeout(promise, ms) {
-  return Promise.race([promise, sleep(ms)]);
-}
-
-// ---- favicon（Firefox のみ。Chrome は一覧ページが _favicon/ で直接読む） ----
+// ======== favicon（Firefox のみ。Chrome は一覧ページが _favicon/ で直接読む） ========
 const iconTimers = new Map();
 
 function scheduleIcon(tabId, delay) {
@@ -136,15 +134,16 @@ function scheduleIcon(tabId, delay) {
   );
 }
 
-// ---- 撮影のきっかけ ----
+// ======== 撮影のきっかけ ========
 onTabUpdated(
   async (tabId, info, tab) => {
     if (info.status === "complete") {
       if (tab.active) {
         schedule(tabId, 600);
         startRevisit();
+      } else if (CAN_CAPTURE_BACKGROUND && (await hasAllUrls())) {
+        schedule(tabId, 1500);
       }
-      else if (CAN_CAPTURE_BACKGROUND && (await hasAllUrls())) schedule(tabId, 1500);
       scheduleIcon(tabId, 1000);
     }
     if (info.favIconUrl) scheduleIcon(tabId, 1000);
@@ -178,6 +177,8 @@ api.windows.onFocusChanged.addListener((windowId) => {
   if (windowId !== api.windows.WINDOW_ID_NONE) startRevisit();
 });
 
+// ======== 後片付け ========
+
 // 最後のプライベートウィンドウが閉じたら、プライベートの画像を消す
 api.windows.onRemoved.addListener(async () => {
   const wins = await api.windows.getAll();
@@ -194,7 +195,7 @@ api.runtime.onInstalled.addListener(pruneAll);
 api.runtime.onStartup.addListener(startRevisit);
 api.permissions.onAdded.addListener(startRevisit);
 
-// ---- 一覧の開閉 ----
+// ======== 一覧の開閉 ========
 async function closeOverview(overviewTab) {
   const prev = Number(new URL(overviewTab.url).searchParams.get("prev"));
   if (prev) await api.tabs.update(prev, { active: true }).catch(() => {});
@@ -227,9 +228,9 @@ api.commands.onCommand.addListener((command) => {
 });
 api.action.onClicked.addListener(() => toggle().catch((e) => console.error(e)));
 
-// ---- 一覧ページからの依頼（返事は要らない） ----
+// ======== 一覧ページからの依頼（返事は要らない） ========
 api.runtime.onMessage.addListener((msg) => {
   if (!msg || !Array.isArray(msg.tabIds)) return;
-  if (msg.type === "capture-missing") msg.tabIds.forEach((id) => enqueue(id));
-  else if (msg.type === "cache-icons") msg.tabIds.forEach((id) => scheduleIcon(id, 0));
+  if (msg.type === MSG.CAPTURE_MISSING) msg.tabIds.forEach((id) => enqueue(id));
+  else if (msg.type === MSG.CACHE_ICONS) msg.tabIds.forEach((id) => scheduleIcon(id, 0));
 });

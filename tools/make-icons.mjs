@@ -1,12 +1,13 @@
 // icons/icon-{16,32,48,128}.png を作る（Chrome は SVG のアイコンを使えないため）。
-// 図柄は icons/grid.svg と同じ「角丸の正方形4つ」。外部ライブラリを使わず、4x4 の超標本化で縁を滑らかにする。
+// 図柄は「角丸の正方形4つ」（16x16 の座標で、一辺6・角の半径1.2）。
+// 外部ライブラリを使わず、4x4 の超標本化で縁を滑らかにする。
 // 使い方: node tools/make-icons.mjs
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import { root, crc32 } from "./lib.mjs";
 
-const root = path.resolve(import.meta.dirname, "..");
-const COLOR = [0x8f, 0x8f, 0x9d]; // grid.svg と同じ。明るい・暗いツールバーのどちらでも見える灰色
+const COLOR = [0x8f, 0x8f, 0x9d]; // 明るい・暗いツールバーのどちらでも見える灰色
 const RECTS = [[1, 1], [9, 1], [1, 9], [9, 9]]; // 16x16 の座標で、各正方形の左上
 const SIDE = 6;
 const RADIUS = 1.2;
@@ -19,18 +20,6 @@ function inside(x, y) {
     if ((x - cx) ** 2 + (y - cy) ** 2 <= RADIUS ** 2) return true;
   }
   return false;
-}
-
-const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
-  let c = n;
-  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-  return c >>> 0;
-});
-
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
 }
 
 function chunk(type, data) {
